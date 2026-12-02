@@ -1,31 +1,43 @@
-import { api, h, card, na } from '../ui.js';
+import { api, h, card, icon, empty, pageHead, button, clear } from '../ui.js';
+import { navigate } from '../state.js';
 
 let tbody = null;
+let host = null;
+
+const ICONS = { powerplan: 'plan', process: 'pause', snapshot: 'undo', session: 'bolt', clip: 'rec', replay: 'rec', perf: 'frames', settings: 'settings', transfer: 'download' };
 
 export async function render(root) {
-  root.append(h('h1', 'Activity'), h('p.lead', 'Every change Stillframe makes to your system, and every undo. Kept in changes.jsonl in the data folder.'));
+  root.append(pageHead('Activity', 'Change log', 'Every change Hitchhound makes to your PC, and every undo. Also kept in logs/changes.jsonl in the data folder.'));
+  host = h('div');
+  root.append(host);
   const entries = await api.call('changes:recent');
-  tbody = h('tbody');
   if (!entries.length) {
-    root.append(card(null, na('Nothing has been changed yet.')));
+    host.append(h('div.card', empty('activity', 'Nothing changed yet', 'When a profile applies or reverts, each step shows up here with the time and the result.',
+      button('Create a profile', () => navigate('profiles', 'new'), { kind: 'small' }))));
     return;
   }
-  for (const e of entries) tbody.append(row(e));
-  root.append(card(null, h('table', h('thead', h('tr', h('th', 'Time'), h('th', 'Action'), h('th', 'Details'))), tbody)));
+  tbody = h('tbody', entries.map(row));
+  host.append(card(null, h('table', h('thead', h('tr', h('th', ''), h('th', 'Time'), h('th', 'What happened'))), tbody)));
 }
 
 export function dispose() {
-  tbody = null;
+  tbody = host = null;
 }
 
 export function onChange(entry) {
-  tbody?.prepend(row(entry));
+  if (tbody) tbody.prepend(row(entry));
+  else if (host) {
+    clear(host);
+    tbody = h('tbody', row(entry));
+    host.append(card(null, h('table', h('thead', h('tr', h('th', ''), h('th', 'Time'), h('th', 'What happened'))), tbody)));
+  }
 }
 
 function row(e) {
   const t = new Date(e.time);
+  const kind = e.action.split('.')[0];
   return h('tr',
-    h('td.faint', { style: 'white-space:nowrap' }, `${t.toLocaleDateString()} ${t.toLocaleTimeString()}`),
-    h('td', { style: 'white-space:nowrap' }, h('span', { class: e.ok ? 'activity-ok' : 'activity-fail' }, e.ok ? '✓ ' : '✕ '), e.action),
-    h('td', [e.detail, e.error ? ` — ${e.error}` : null].filter(Boolean).join('') || '–'));
+    h('td', { style: `width:30px;color:${e.ok ? 'var(--accent-text)' : 'var(--bad)'}` }, icon(e.ok ? ICONS[kind] || 'check' : 'warn', 16)),
+    h('td.faint.num', { style: 'white-space:nowrap;width:170px' }, `${t.toLocaleDateString()} ${t.toLocaleTimeString()}`),
+    h('td', h('div', e.detail || e.action), e.error ? h('div.small', { style: 'color:var(--bad)' }, e.error) : h('div.faint.small.mono', e.action)));
 }

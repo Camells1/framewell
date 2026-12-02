@@ -100,7 +100,7 @@ class ClipRecorder {
     if (!folder) throw new Error('Choose a clip folder in Settings first.');
     fs.mkdirSync(folder, { recursive: true });
     const { env, encoder, source, sourceLabel } = await this.captureOptions(gamePids);
-    const file = path.join(folder, uniqueName(gameName || 'desktop', '.mp4', (n) => fs.existsSync(path.join(folder, n))));
+    const file = path.join(folder, uniqueName(gameName || 'desktop', '.mp4', (n) => fs.existsSync(path.join(folder, n)), new Date(), settings.clipNaming));
     const args = buildCaptureArgs({
       source, encoder, fps: settings.capture.fps, quality: settings.capture.quality,
       audioDevice: settings.capture.audioDevice, output: { kind: 'file', path: file },
@@ -216,7 +216,7 @@ class ClipRecorder {
       const listFile = path.join(work, 'concat.txt');
       fs.writeFileSync(listFile, copies.map((c) => `file '${c.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
       fs.mkdirSync(folder, { recursive: true });
-      const out = path.join(folder, uniqueName(gameName || 'desktop', '.mp4', (n) => fs.existsSync(path.join(folder, n))));
+      const out = path.join(folder, uniqueName(gameName || 'desktop', '.mp4', (n) => fs.existsSync(path.join(folder, n)), new Date(), this.getSettings().clipNaming));
       const res = await run(rep.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
         '-c', 'copy', ...(rep.audio ? ['-bsf:a', 'aac_adtstoasc'] : []), '-movflags', '+faststart', out], { timeout: 60000 });
       if (res.code !== 0) {

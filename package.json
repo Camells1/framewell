@@ -1,6 +1,6 @@
 {
-  "name": "stillframe",
-  "productName": "Stillframe",
+  "name": "hitchhound",
+  "productName": "Hitchhound",
   "version": "0.1.0",
   "description": "Game profiles, frame-time logging and clips for Windows. Local only, every change reversible.",
   "license": "MIT",

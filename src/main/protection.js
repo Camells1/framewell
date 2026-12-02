@@ -50,7 +50,7 @@ function protectedNameReason(name) {
 function protectedProcessReason(proc, ctx) {
   const byName = protectedNameReason(proc.name);
   if (byName) return byName;
-  if (ctx.selfPids.has(proc.pid)) return 'part of Stillframe';
+  if (ctx.selfPids.has(proc.pid)) return 'part of Hitchhound';
   if (ctx.gamePids.has(proc.pid)) return 'part of the game';
   if (!proc.path) return 'path unavailable (owned by another user or protected)';
   if (proc.sessionId !== ctx.sessionId) return 'runs in another session (service)';

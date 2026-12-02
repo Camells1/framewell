@@ -8,7 +8,7 @@ const PLAN_BALANCED = '381b4222-f694-41f0-9685-ff5bb260df2e';
 const PLAN_HIGH = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'stillframe-test-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'hitchhound-test-'));
 }
 
 /** In-memory stand-in for the Windows calls snapshot.js makes. */

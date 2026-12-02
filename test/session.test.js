@@ -100,7 +100,7 @@ test('nothing is applied while watching is turned off', async (t) => {
 });
 
 test('frame logging follows the global and per-profile switches', async (t) => {
-  const h = harness({ settings: { frameLog: false } });
+  const h = harness({ settings: { frameLog: { enabled: false } } });
   t.after(() => clearInterval(h.manager.timer));
   await h.manager.start();
   h.launch();

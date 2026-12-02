@@ -77,7 +77,7 @@ test('protected, system-folder, other-session, game and self processes are never
     { pid: 401, ppid: 4, name: 'tool.exe', path: 'C:\\Windows\\tool.exe' },
     { pid: 402, ppid: 4, name: 'svc.exe', path: 'D:\\svc.exe', sessionId: 0 },
     { pid: 403, ppid: 4, name: 'hidden.exe', path: null },
-    { pid: 2, ppid: 1, name: 'ui.exe', path: 'D:\\Stillframe\\ui.exe' },
+    { pid: 2, ppid: 1, name: 'ui.exe', path: 'D:\\Hitchhound\\ui.exe' },
   ];
   const { journal, system, log } = setup(procs);
   const names = ['helper.exe', 'svchost.exe', 'tool.exe', 'svc.exe', 'hidden.exe', 'ui.exe'];
@@ -91,7 +91,7 @@ test('protected, system-folder, other-session, game and self processes are never
   assert.match(reasons['tool.exe'], /Windows folder/);
   assert.match(reasons['svc.exe'], /session/);
   assert.match(reasons['hidden.exe'], /path unavailable/);
-  assert.match(reasons['ui.exe'], /Stillframe/);
+  assert.match(reasons['ui.exe'], /Hitchhound/);
 });
 
 test('a process that exited, or whose pid was reused, is not resumed', async () => {

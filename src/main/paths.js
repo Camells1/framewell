@@ -15,15 +15,15 @@ function writable(dir) {
 
 /**
  * Where settings, profiles, logs and frame logs live. In order:
- *   --data-dir=<path>, STILLFRAME_DATA_DIR, <repo>/.data when run from source,
- *   <folder of Stillframe.exe>/data for a packaged (portable) build,
+ *   --data-dir=<path>, HITCHHOUND_DATA_DIR, <repo>/.data when run from source,
+ *   <folder of Hitchhound.exe>/data for a packaged (portable) build,
  *   and Electron's default user-data folder only if none of those is writable.
  */
 function resolveDataDir({ argv, env, isPackaged, appPath, exePath, fallback }) {
   const arg = argv.find((a) => a.startsWith('--data-dir='));
   const candidates = [
     arg && arg.slice('--data-dir='.length),
-    env.STILLFRAME_DATA_DIR,
+    env.HITCHHOUND_DATA_DIR,
     isPackaged ? path.join(path.dirname(exePath), 'data') : path.join(appPath, '.data'),
   ].filter(Boolean).map((p) => path.resolve(p));
   return candidates.find(writable) || fallback;

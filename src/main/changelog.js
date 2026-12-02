@@ -1,6 +1,6 @@
 'use strict';
 
-// Append-only record of every system change Stillframe makes (and every revert),
+// Append-only record of every system change Hitchhound makes (and every revert),
 // one JSON object per line. Shown on the Activity page.
 
 const fs = require('node:fs');

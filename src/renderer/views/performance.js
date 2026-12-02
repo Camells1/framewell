@@ -1,71 +1,116 @@
-import { api, h, card, na, attempt, clear, when, fmt } from '../ui.js';
-import { drawFrameGraph } from '../graph.js';
+import { api, h, card, attempt, clear, when, fmt, icon, button, empty, pageHead, segmented, confirmModal, rate } from '../ui.js';
+import { shared, navigate } from '../state.js';
+import { drawFrameGraph, attachHover } from '../graph.js';
 
 let root = null;
 let liveEl = null;
-let liveCanvas = null;
-let detailEl = null;
+let liveGraph = null;
 let historyEl = null;
+let detailEl = null;
 let selected = null;
+let lastLive = null;
+let lastDetail = null;
+let prevStatus = null;
 
-export async function render(el) {
+const units = () => shared.settings.frameLog.units;
+
+export async function render(el, openId) {
   root = el;
-  root.append(h('h1', 'Performance'), h('p.lead', 'Frame times are logged while a profile is active, using Intel PresentMon. Each session is saved as a CSV.'));
+  selected = openId || null;
+  const controls = h('div.row');
+  root.append(pageHead('Performance', 'Frame times',
+    'Logged with Intel PresentMon while a profile is active. Every session is saved as a CSV you can open anywhere.', controls));
+  drawControls(controls);
   liveEl = h('div');
-  historyEl = h('div');
-  detailEl = h('div');
+  historyEl = h('div', { style: 'margin-top:14px' });
+  detailEl = h('div', { style: 'margin-top:14px' });
   root.append(liveEl, historyEl, detailEl);
   onPerf(await api.call('perf:live'));
   await renderHistory();
+  if (selected) openDetail(selected);
   window.addEventListener('resize', redraw);
 }
 
 export function dispose() {
   window.removeEventListener('resize', redraw);
-  root = liveEl = liveCanvas = detailEl = historyEl = null;
+  root = liveEl = liveGraph = detailEl = historyEl = null;
 }
 
-let lastDetail = null;
+export function onSettings() {
+  if (!root) return;
+  drawControls(root.querySelector('.page-head .row'));
+  liveGraph = null;
+  if (lastLive) onPerf(lastLive);
+  renderHistory();
+  if (lastDetail && detailEl?.firstChild) openDetail(lastDetail.id);
+}
+
+function drawControls(el) {
+  const f = shared.settings.frameLog;
+  clear(el).append(
+    segmented([['fps', 'FPS'], ['ms', 'ms']], f.units, (v) => api.call('settings:update', { frameLog: { units: v } })),
+    segmented([[30, '30s'], [60, '60s'], [120, '2m'], [300, '5m']], f.windowSeconds, (v) => api.call('settings:update', { frameLog: { windowSeconds: Number(v) } })));
+}
+
 function redraw() {
-  if (lastDetail && detailEl?.querySelector('canvas')) drawFrameGraph(detailEl.querySelector('canvas'), lastDetail.points);
+  if (lastLive && liveGraph) drawFrameGraph(liveGraph.canvas, lastLive.points, units());
+  const c = detailEl?.querySelector('canvas');
+  if (lastDetail && c) drawFrameGraph(c, lastDetail.points, units());
 }
 
-function statBlock(label, value) {
-  return h('div', h('div.stat-label', label), h('div.big', value));
+function bignum(label, fps, accent) {
+  const r = rate(fps, units(), 0);
+  return h('div.bignum', { class: accent ? 'accent' : '' }, h('div.v', r.v, h('small', r.unit)), h('div.k', label));
 }
 
-let prevStatus = null;
+function graphBox() {
+  const canvas = h('canvas.graph');
+  const tip = h('div.graph-tip');
+  attachHover(canvas, tip);
+  return { canvas, el: h('div.graph-wrap', { style: 'margin-top:16px' }, canvas, tip) };
+}
 
 export function onPerf(p) {
   if (!liveEl) return;
+  lastLive = p;
   if (prevStatus === 'recording' && p.status !== 'recording') renderHistory();
   prevStatus = p.status;
+
   if (p.available === false && p.status !== 'recording') {
-    clear(liveEl).append(h('div.notice', 'PresentMon was not found, so frame-time logging is disabled. Run "npm run fetch:presentmon" (from source) or set the path to PresentMon.exe in Settings.'));
-    liveCanvas = null;
+    liveGraph = null;
+    clear(liveEl).append(h('div.notice', icon('warn', 18), h('div.grow',
+      h('strong', 'Frame logging is off: PresentMon was not found.'),
+      h('div.muted', 'From source, run "npm run fetch:presentmon". Or point Settings → Tools at PresentMon.exe.'),
+      button('Open Settings', () => navigate('settings'), { kind: 'small' }))));
     return;
   }
   if (p.status === 'error' || p.status === 'unavailable') {
-    clear(liveEl).append(h('div.notice.bad', p.message));
-    liveCanvas = null;
+    liveGraph = null;
+    clear(liveEl).append(h('div.notice.bad', icon('warn', 18), h('div.grow', h('strong', 'Frame logging stopped'), h('div', p.message))));
     return;
   }
   if (p.status !== 'recording') {
-    clear(liveEl).append(card('Live', h('p.muted', p.lastMessage || 'Nothing is being logged. Logging starts automatically when a profiled game starts.')));
-    liveCanvas = null;
+    liveGraph = null;
+    clear(liveEl).append(card(['frames', 'Live'], h('div.watch',
+      h('div.radar', icon('frames', 20)),
+      h('div', h('div', { style: 'font:600 17px var(--display)' }, 'Waiting for a game'),
+        h('div.muted.small', p.lastMessage || 'Logging starts by itself when a profiled game starts.')))));
     return;
   }
   const s = p.recentStats;
-  const stats = h('div.row', { style: 'gap:36px' },
-    statBlock('Avg FPS (recent)', fmt(s.avgFps)),
-    statBlock('1% low (recent)', fmt(s.low1Fps)),
-    statBlock('Frames logged', p.totalFrames.toLocaleString()));
-  if (!liveCanvas) {
-    liveCanvas = h('canvas.graph');
-    clear(liveEl).append(card(`Live: ${p.gameName}${p.app ? ` (${p.app})` : ''}`, h('div.stats'), liveCanvas));
+  if (!liveGraph) {
+    liveGraph = graphBox();
+    liveGraph.stats = h('div.bignums');
+    clear(liveEl).append(card(['frames', `Live · ${p.gameName}`],
+      h('div.row.spread', liveGraph.stats, h('span.pill.good', h('span.dot.live'), p.app || 'capturing')),
+      liveGraph.el,
+      h('p.faint.small', { style: 'margin:8px 0 0' }, `Last ${shared.settings.frameLog.windowSeconds}s. Red bands are hitches: frames that took far longer than their neighbours.`)));
   }
-  clear(liveEl.querySelector('.stats')).append(stats);
-  drawFrameGraph(liveCanvas, p.points);
+  clear(liveGraph.stats).append(
+    bignum('average', s.avgFps, true),
+    bignum('1% low', s.low1Fps),
+    h('div.bignum', h('div.v', p.totalFrames.toLocaleString()), h('div.k', 'frames logged')));
+  drawFrameGraph(liveGraph.canvas, p.points, units());
 }
 
 async function renderHistory() {
@@ -73,52 +118,54 @@ async function renderHistory() {
   if (!historyEl) return;
   clear(historyEl);
   if (!list.length) {
-    historyEl.append(card('Saved sessions', na('No frame logs yet.')));
+    historyEl.append(h('div.card', empty('frames', 'No saved sessions', 'Each time a profiled game closes, its frame log is saved here with average FPS and 1% lows.',
+      button('Set up a profile', () => navigate('profiles'), { kind: 'small' }))));
     return;
   }
-  const rows = list.map((s) => {
-    const tr = h('tr.clickable', { onclick: () => openDetail(s.id, tr) },
-      h('td', when(s.startedAt)),
-      h('td', s.gameName),
-      h('td.num', `${Math.round(s.stats.durationS)}s`),
-      h('td.num', fmt(s.stats.avgFps, 1)),
-      h('td.num', fmt(s.stats.low1Fps, 1)),
-      h('td.num', fmt(s.stats.low01Fps, 1)));
-    if (s.id === selected) tr.classList.add('selected');
-    return tr;
-  });
-  historyEl.append(card('Saved sessions', h('table',
-    h('thead', h('tr', h('th', 'Started'), h('th', 'Game'), h('th.num', 'Length'), h('th.num', 'Avg FPS'), h('th.num', '1% low'), h('th.num', '0.1% low'))),
+  const u = units();
+  const cell = (fps, digits = 1) => { const r = rate(fps, u, digits); return `${r.v}`; };
+  const rows = list.map((s) => h('tr.clickable', { class: s.id === selected ? 'selected' : '', onclick: (e) => openDetail(s.id, e.currentTarget) },
+    h('td', when(s.startedAt)),
+    h('td', s.gameName),
+    h('td.num.num', `${Math.round(s.stats.durationS)}s`),
+    h('td.num.num', cell(s.stats.avgFps)),
+    h('td.num.num', cell(s.stats.low1Fps)),
+    h('td.num.num', cell(s.stats.low01Fps))));
+  historyEl.append(card(['activity', `Saved sessions · ${list.length}`], h('table',
+    h('thead', h('tr', h('th', 'Started'), h('th', 'Game'), h('th.num', 'Length'), h('th.num', `Avg ${u}`), h('th.num', `1% low ${u}`), h('th.num', `0.1% low ${u}`))),
     h('tbody', rows))));
 }
 
 async function openDetail(id, tr) {
   selected = id;
-  for (const r of historyEl.querySelectorAll('tr.selected')) r.classList.remove('selected');
-  tr?.classList.add('selected');
+  if (tr) {
+    for (const r of historyEl.querySelectorAll('tr.selected')) r.classList.remove('selected');
+    tr.classList.add('selected');
+  }
   const s = await attempt(() => api.call('perf:get', id), 'Could not open the log');
   if (!s || !detailEl) return;
   lastDetail = s;
-  const canvas = h('canvas.graph');
-  clear(detailEl).append(card(`${s.gameName} · ${when(s.startedAt)}`,
-    h('div.row', { style: 'gap:36px;margin-bottom:12px' },
-      statBlock('Avg FPS', fmt(s.stats.avgFps, 1)),
-      statBlock('1% low', fmt(s.stats.low1Fps, 1)),
-      statBlock('0.1% low', fmt(s.stats.low01Fps, 1)),
-      statBlock('Worst frame', fmt(s.stats.maxFrameTimeMs, 1, ' ms')),
-      statBlock('Frames', s.stats.frames.toLocaleString())),
-    canvas,
-    h('p.faint', `Captured process: ${s.app}. 1% low is the FPS at the 99th-percentile frame time. File: ${s.csv}`),
+  const g = graphBox();
+  clear(detailEl).append(card(['frames', `${s.gameName} · ${when(s.startedAt)}`],
+    h('div.bignums',
+      bignum('average', s.stats.avgFps, true),
+      bignum('1% low', s.stats.low1Fps),
+      bignum('0.1% low', s.stats.low01Fps),
+      h('div.bignum', h('div.v', fmt(s.stats.maxFrameTimeMs, 0), h('small', 'ms')), h('div.k', 'worst frame')),
+      h('div.bignum', h('div.v', s.stats.frames.toLocaleString()), h('div.k', 'frames'))),
+    g.el,
+    h('p.faint.small', `Captured ${s.app}. 1% low is the rate at the 99th-percentile frame time. File: ${s.csv}`),
     h('div.row',
-      h('button.btn', { onclick: () => api.call('perf:showCsv', id) }, 'Show CSV in folder'),
-      h('button.btn.danger', {
-        onclick: async () => {
-          if (await attempt(() => api.call('perf:delete', id))) {
-            clear(detailEl);
-            selected = null;
-            renderHistory();
-          }
-        },
-      }, 'Delete'))));
-  drawFrameGraph(canvas, s.points);
+      button('Show CSV in folder', () => api.call('perf:showCsv', id), { icon: 'folder' }),
+      button('Delete', async () => {
+        if (!(await confirmModal('Delete this frame log?', 'The CSV and its summary are removed permanently.', { ok: 'Delete', danger: true }))) return;
+        if (await attempt(() => api.call('perf:delete', id))) {
+          clear(detailEl);
+          selected = null;
+          lastDetail = null;
+          renderHistory();
+        }
+      }, { kind: 'danger', icon: 'trash' }))));
+  requestAnimationFrame(() => drawFrameGraph(g.canvas, s.points, units()));
+  detailEl.scrollIntoView({ block: 'nearest' });
 }

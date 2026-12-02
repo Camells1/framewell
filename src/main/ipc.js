@@ -4,8 +4,11 @@
 // through these handlers; each one validates its input.
 
 const { ipcMain, dialog, shell, screen } = require('electron');
+const fs = require('node:fs');
 const { validateProfile } = require('./profiles');
-const { updateSettings } = require('./settings');
+const { updateSettings, resetSettings } = require('./settings');
+const { TEMPLATES, draftFromTemplate, describeChanges } = require('./templates');
+const { buildExport, parseImport } = require('./transfer');
 const { protectedNameReason, normalizeName } = require('./protection');
 const { detectHardware, nvidiaTelemetry } = require('./system/hardware');
 const powerplan = require('./system/powerplan');
@@ -97,12 +100,7 @@ function registerIpc(ctx) {
     const p = perf.csvPath(id);
     if (p) shell.showItemInFolder(p);
   });
-  handle('perf:delete', async (id) => {
-    const { response } = await dialog.showMessageBox(getWindow(), {
-      type: 'warning', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
-      message: 'Delete this frame log?', detail: 'The CSV and its summary are removed permanently.',
-    });
-    if (response !== 0) return false;
+  handle('perf:delete', (id) => {
     perf.remove(id);
     return true;
   });
@@ -129,11 +127,6 @@ function registerIpc(ctx) {
     const p = clipPath(store.settings.clipFolder, name);
     if (!p) throw new Error('Clip not found.');
     if (recorder.recording?.file === p) throw new Error('This clip is still recording.');
-    const { response } = await dialog.showMessageBox(getWindow(), {
-      type: 'warning', buttons: ['Move to Recycle Bin', 'Cancel'], defaultId: 1, cancelId: 1,
-      message: `Delete ${name}?`, detail: 'The clip is moved to the Recycle Bin, so you can still restore it from there.',
-    });
-    if (response !== 0) return false;
     await shell.trashItem(p);
     log.write({ action: 'clip.delete', detail: `Moved ${name} to the Recycle Bin` });
     return true;
@@ -169,7 +162,7 @@ function registerIpc(ctx) {
       buttons: ['Allow pausing', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
-      message: `Allow Stillframe to pause ${name}?`,
+      message: `Allow Hitchhound to pause ${name}?`,
       detail: 'While a profile that lists it is active, every running copy of this program is frozen (it uses no CPU and does not respond) and is resumed when the game closes.\n\nOnly add programs you are happy to freeze, such as launchers, updaters or chat apps you do not need in-game. If it holds a voice call or a download, that will stall.',
     });
     if (response !== 0) return store.settings;
@@ -208,6 +201,77 @@ function registerIpc(ctx) {
     return settings;
   });
   handle('settings:openDataDir', () => shell.openPath(dataDir));
+  handle('settings:reset', () => {
+    const settings = resetSettings(store.settings);
+    store.saveSettings(settings);
+    store.hotkeyState = hotkeys.apply(settings.hotkeys);
+    log.write({ action: 'settings.reset', detail: 'Settings reset to defaults (clip folder, tool paths and pausable list kept)' });
+    return { settings, hotkeys: store.hotkeyState };
+  });
+
+  // Templates and previews
+  handle('templates:list', () => TEMPLATES.map(({ id, name, blurb }) => ({ id, name, blurb })));
+  handle('templates:draft', (id) => draftFromTemplate(id, { plans: powerplan.listPlans(), pausable: store.settings.pausableProcesses }));
+  handle('profiles:preview', (input) => describeChanges({
+    powerPlan: input?.powerPlan || null,
+    pauseProcesses: Array.isArray(input?.pauseProcesses) ? input.pauseProcesses.map(normalizeName) : [],
+    recordFrames: input?.recordFrames !== false,
+  }, { plans: powerplan.listPlans(), running: processes.listProcesses(), pausable: store.settings.pausableProcesses }));
+
+  // Export / import
+  handle('transfer:export', async () => {
+    const res = await dialog.showSaveDialog(getWindow(), {
+      title: 'Export settings and profiles',
+      defaultPath: `hitchhound-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: 'Hitchhound backup', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    fs.writeFileSync(res.filePath, JSON.stringify(buildExport(store.settings, store.profiles, app.getVersion()), null, 2));
+    log.write({ action: 'transfer.export', detail: `Exported ${store.profiles.length} profiles and settings to ${res.filePath}` });
+    return res.filePath;
+  });
+  handle('transfer:import', async () => {
+    const res = await dialog.showOpenDialog(getWindow(), {
+      title: 'Import settings and profiles', filters: [{ name: 'Hitchhound backup', extensions: ['json'] }], properties: ['openFile'],
+    });
+    if (res.canceled) return null;
+    let text;
+    try {
+      text = fs.readFileSync(res.filePaths[0], 'utf8');
+    } catch (err) {
+      throw new Error(`Could not read the file: ${err.message}`);
+    }
+    const parsed = parseImport(text, store.settings);
+    if (parsed.errors) throw new Error(`Nothing was imported. ${parsed.errors.slice(0, 6).join(' ')}${parsed.errors.length > 6 ? ` (+${parsed.errors.length - 6} more)` : ''}`);
+    if (sessionManager.active) throw new Error('A profile is active. Close the game (or press Revert now) before importing.');
+
+    let { settings, profiles } = parsed;
+    if (parsed.newPausable.length) {
+      const { response } = await dialog.showMessageBox(getWindow(), {
+        type: 'warning', buttons: ['Allow pausing them', 'Import without them', 'Cancel'], defaultId: 1, cancelId: 2,
+        message: `The file allows pausing ${parsed.newPausable.length} program(s) not approved on this PC`,
+        detail: `${parsed.newPausable.join(', ')}\n\nPaused programs are frozen while a profile that lists them is active.`,
+      });
+      if (response === 2) return null;
+      if (response === 1) {
+        const keep = new Set(store.settings.pausableProcesses);
+        settings = { ...settings, pausableProcesses: settings.pausableProcesses.filter((n) => keep.has(n)) };
+        profiles = profiles.map((p) => ({ ...p, pauseProcesses: p.pauseProcesses.filter((n) => keep.has(n)) }));
+      }
+    }
+    const { response } = await dialog.showMessageBox(getWindow(), {
+      type: 'question', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: `Replace your settings and ${store.profiles.length} profile(s) with ${profiles.length} from the file?`,
+      detail: 'Export first if you want to keep a copy of the current ones.',
+    });
+    if (response !== 0) return null;
+    if (settings.clipFolder && !fs.existsSync(settings.clipFolder)) settings = { ...settings, clipFolder: null };
+    store.saveSettings(settings);
+    store.saveProfiles(profiles);
+    store.hotkeyState = hotkeys.apply(settings.hotkeys);
+    log.write({ action: 'transfer.import', detail: `Imported ${profiles.length} profiles and settings from ${res.filePaths[0]}` });
+    return { settings, profiles, clipFolderDropped: parsed.settings.clipFolder && !settings.clipFolder };
+  });
 
   handle('changes:recent', () => log.recent(300));
 }

@@ -2,7 +2,7 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = new Set(['session', 'perf', 'clips', 'change', 'notice']);
+const EVENTS = new Set(['session', 'perf', 'clips', 'change', 'notice', 'settings', 'profiles']);
 
 async function call(channel, ...args) {
   const res = await ipcRenderer.invoke(channel, ...args);
@@ -10,7 +10,7 @@ async function call(channel, ...args) {
   return res.value;
 }
 
-contextBridge.exposeInMainWorld('stillframe', {
+contextBridge.exposeInMainWorld('hitchhound', {
   call,
   on(event, fn) {
     if (!EVENTS.has(event)) throw new Error(`Unknown event ${event}`);

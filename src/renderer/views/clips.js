@@ -1,25 +1,27 @@
-import { api, h, card, na, attempt, clear, when, bytes, toast, since } from '../ui.js';
+import { api, h, card, attempt, clear, when, bytes, toast, clock, icon, button, empty, pageHead, confirmModal } from '../ui.js';
 import { shared, navigate } from '../state.js';
 
 let root = null;
 let controlsEl = null;
 let listEl = null;
-let settings = null;
 let hotkeyState = null;
+let timer = null;
 
 export async function render(el) {
   root = el;
-  ({ settings, hotkeys: hotkeyState } = await api.call('settings:get'));
-  root.append(h('h1', 'Clips'), h('p.lead', 'Record the game window or your display with ffmpeg. Clips are saved as MP4 in your clip folder.'));
+  ({ hotkeys: hotkeyState } = await api.call('settings:get'));
+  root.append(pageHead('Clips', 'Record',
+    'Your display or the game window, through ffmpeg, saved as MP4 in your clip folder.'));
   controlsEl = h('div');
-  listEl = h('div');
+  listEl = h('div', { style: 'margin-top:14px' });
   root.append(controlsEl, listEl);
   renderControls(shared.clips);
   renderList();
-  timer = setInterval(() => { if (shared.clips?.recording) renderControls(shared.clips); }, 1000);
+  timer = setInterval(() => {
+    const t = controlsEl?.querySelector('.rec-time');
+    if (t && shared.clips?.recording) t.textContent = clock(shared.clips.recording.startedAt);
+  }, 500);
 }
-
-let timer = null;
 
 export function dispose() {
   clearInterval(timer);
@@ -32,10 +34,17 @@ export function onClips(status) {
   if (wasRecording && !status.recording) renderList();
 }
 
-function hotkeyText(action) {
+export function onSettings() {
+  if (!root) return;
+  renderControls(shared.clips);
+  renderList();
+}
+
+function keys(action) {
   const s = hotkeyState?.[action];
-  if (!s?.accel) return 'no hotkey';
-  return s.registered ? s.accel.replace(/\+/g, ' + ') : `${s.accel} (not available: ${s.reason})`;
+  if (!s?.accel) return h('span.faint.small', 'no hotkey set');
+  return h('span.row', { style: 'gap:4px' }, s.accel.split('+').map((k) => h('kbd', k === 'Control' ? 'Ctrl' : k)),
+    s.registered ? null : h('span.pill.bad', 'in use by another app'));
 }
 
 function renderControls(status) {
@@ -43,38 +52,43 @@ function renderControls(status) {
   clear(controlsEl);
   controlsEl.dataset.recording = status?.recording ? 'yes' : 'no';
   const env = shared.info?.clipEnv;
+  const settings = shared.settings;
   if (env && !env.ffmpeg) {
-    controlsEl.append(h('div.notice.bad', 'ffmpeg was not found, so recording is off. Set the path to ffmpeg.exe in Settings.'));
+    controlsEl.append(h('div.notice.bad', icon('warn', 18), h('div.grow', h('strong', 'Recording is off: ffmpeg was not found.'),
+      h('div.muted', 'Point Settings → Tools at an ffmpeg.exe, or reinstall dependencies with npm install.'),
+      button('Open Settings', () => navigate('settings'), { kind: 'small' }))));
     return;
   }
   if (!settings.clipFolder) {
-    controlsEl.append(h('div.notice', h('div.row', h('span', 'Choose where clips are saved before recording.'),
-      h('button.btn.small', { onclick: () => navigate('settings') }, 'Open Settings'))));
+    controlsEl.append(h('div.card', empty('folder', 'Choose a clip folder first', 'Recordings need somewhere to go. Pick a folder on a drive with free space.',
+      button('Choose folder', async () => { await attempt(() => api.call('settings:pickClipFolder')); }, { kind: 'primary', icon: 'folder' }))));
     return;
   }
   const rec = status?.recording;
   const replay = status?.replay;
-  const recordBtn = rec
-    ? h('button.btn.rec', { onclick: () => toggle() }, `Stop recording (${since(rec.startedAt)})`)
-    : h('button.btn.primary', { onclick: () => toggle() }, 'Start recording');
-  const replayBtns = replay
-    ? [h('button.btn', { onclick: () => saveReplay() }, `Save last ${replay.seconds}s`),
-      h('button.btn', { onclick: () => attempt(() => api.call('clips:stopReplay')) }, 'Turn off replay buffer')]
-    : [h('button.btn', { onclick: () => attempt(() => api.call('clips:startReplay'), 'Replay buffer failed') }, 'Turn on replay buffer')];
-
-  controlsEl.append(card('Record',
-    h('div.row', recordBtn, h('span.faint', `Hotkey: ${hotkeyText('toggleRecording')}`)),
-    rec ? h('p.faint', `Recording ${rec.source} to ${rec.file}`) : null,
-    h('div.row', { style: 'margin-top:12px' }, ...replayBtns, h('span.faint', `Save hotkey: ${hotkeyText('saveReplay')}`)),
-    h('p.faint', replay
-      ? `The replay buffer keeps the last ${replay.seconds} seconds of ${replay.source} on disk in Stillframe's data folder and overwrites older footage.`
-      : 'The replay buffer records continuously in the background (using the video encoder the whole time) so you can save the last moments after they happen.'),
-    status?.lastError ? h('div.notice.bad', status.lastError) : null));
+  controlsEl.append(h('div.grid-2',
+    card(['rec', 'Record'],
+      h('div.rec-panel',
+        h('button.rec-button', { class: rec ? 'on' : '', title: rec ? 'Stop recording' : 'Start recording', onclick: toggle }, h('i')),
+        h('div.grow',
+          h('div.rec-time', { class: rec ? 'on' : '' }, rec ? clock(rec.startedAt) : '00:00'),
+          h('div.muted.small', { style: 'margin-top:6px' }, rec ? `Recording ${rec.source}` : 'Ready', ' · ', keys('toggleRecording')))),
+      status?.lastError ? h('div.notice.bad', { style: 'margin-top:14px' }, icon('warn', 18), h('div.grow', status.lastError)) : null),
+    card(['undo', 'Instant replay'],
+      h('div.stack',
+        h('div.row.spread',
+          h('div', h('div', { style: 'font:600 17px var(--display)' }, replay ? `Keeping the last ${replay.seconds}s` : 'Off'),
+            h('div.muted.small', replay ? `${replay.source} · save with ` : 'Records in the background so you can keep a moment after it happens.', replay ? keys('saveReplay') : null)),
+          replay ? h('span.pill.accent', h('span.dot'), 'buffering') : null),
+        h('div.row', replay
+          ? [button(`Save last ${replay.seconds}s`, saveReplay, { kind: 'primary', icon: 'download' }), button('Turn off', () => attempt(() => api.call('clips:stopReplay')), { kind: 'ghost' })]
+          : [button('Turn on', () => attempt(() => api.call('clips:startReplay'), 'Replay buffer failed'), { icon: 'rec' })]),
+        h('p.faint.small', { style: 'margin:0' }, 'While on, the video encoder runs the whole time and the footage ring lives in the data folder.')))));
 }
 
 async function toggle() {
   const file = await attempt(() => api.call('clips:toggleRecording'), 'Recording failed');
-  if (file && !shared.clips?.recording) toast('Clip saved', file.split(/[\\/]/).pop());
+  if (file && !shared.clips?.recording) toast('Clip saved', file.split(/[\\/]/).pop(), { action: { label: 'Play', run: () => api.call('clips:play', file.split(/[\\/]/).pop()) } });
 }
 
 async function saveReplay() {
@@ -86,27 +100,32 @@ async function saveReplay() {
 }
 
 async function renderList() {
+  const settings = shared.settings;
+  if (!listEl || !settings.clipFolder) return listEl && clear(listEl);
   const clips = await api.call('clips:list');
   if (!listEl) return;
   clear(listEl);
-  if (!settings.clipFolder) return;
-  const header = h('div.row.spread', h('h2', `Saved clips (${clips.length})`),
-    h('button.btn.small', { onclick: () => attempt(() => api.call('clips:openFolder')) }, 'Open folder'));
+  const head = h('div.row.spread', { style: 'margin-bottom:6px' },
+    h('h2', { style: 'margin:0' }, icon('clips', 15), `Saved clips · ${clips.length}`),
+    button('Open folder', () => attempt(() => api.call('clips:openFolder')), { kind: 'small ghost', icon: 'folder' }));
   if (!clips.length) {
-    listEl.append(card(null, header, na(`No clips in ${settings.clipFolder} yet.`)));
+    listEl.append(card(null, head, empty('rec', 'No clips yet', `New clips are named like ${settings.clipNaming} and land in ${settings.clipFolder}.`)));
     return;
   }
   const recordingFile = shared.clips?.recording?.file;
-  listEl.append(card(null, header, h('table',
-    h('thead', h('tr', h('th', 'Name'), h('th', 'Saved'), h('th.num', 'Size'), h('th', ''))),
-    h('tbody', clips.map((c) => h('tr',
-      h('td.truncate', { style: 'max-width:380px', title: c.path }, c.name),
-      h('td', when(c.modified)),
-      h('td.num', bytes(c.bytes)),
-      h('td.num', h('div.row', { style: 'justify-content:flex-end' },
-        h('button.btn.small', { disabled: c.path === recordingFile, onclick: () => attempt(() => api.call('clips:play', c.name), 'Could not play') }, 'Play'),
-        h('button.btn.small.danger', {
-          disabled: c.path === recordingFile,
-          onclick: async () => { if (await attempt(() => api.call('clips:delete', c.name), 'Could not delete')) renderList(); },
-        }, 'Delete')))))))));
+  listEl.append(card(null, head, h('table',
+    h('tbody', clips.map((c) => {
+      const live = c.path === recordingFile;
+      return h('tr',
+        h('td', { style: 'width:28px;color:var(--accent-text)' }, live ? h('span.pill.rec', h('span.dot'), 'REC') : icon('play', 16)),
+        h('td.truncate', { style: 'max-width:420px', title: c.path }, c.name),
+        h('td.faint', when(c.modified)),
+        h('td.num.num', bytes(c.bytes)),
+        h('td.num', h('div.row.nowrap', { style: 'justify-content:flex-end' },
+          button('Play', () => attempt(() => api.call('clips:play', c.name), 'Could not play'), { kind: 'small', disabled: live }),
+          button('', async () => {
+            if (!(await confirmModal(`Delete ${c.name}?`, 'It goes to the Recycle Bin, so you can still restore it from there.', { ok: 'Move to Recycle Bin', danger: true }))) return;
+            if (await attempt(() => api.call('clips:delete', c.name), 'Could not delete')) renderList();
+          }, { kind: 'ghost icon-only danger', icon: 'trash', title: 'Delete', disabled: live }))));
+    })))));
 }

@@ -1,6 +1,6 @@
-// State shared between views, and navigation (wired up by app.js).
+// State shared between pages, and navigation (wired up by app.js).
 
-export const shared = { session: null, clips: null, info: null };
+export const shared = { session: null, clips: null, info: null, settings: null };
 
 let navigateImpl = () => {};
 

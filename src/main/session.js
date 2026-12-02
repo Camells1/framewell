@@ -71,7 +71,7 @@ class SessionManager extends EventEmitter {
     this.lastError = null;
     this.log.write({ action: 'session.start', detail: `"${profile.name}" detected (pid ${gamePids.join(', ')}); profile applied` });
 
-    if (settings.frameLog && profile.recordFrames) {
+    if (settings.frameLog.enabled && profile.recordFrames) {
       const names = [...new Set(gameProcs.map((p) => p.name.toLowerCase()))];
       this.perf.start({ gameName: profile.name, processNames: names });
     }
@@ -128,7 +128,7 @@ class SessionManager extends EventEmitter {
     return this.enqueue(() => (this.active ? this.end(reason) : restoreSnapshot({ system: this.system, journal: this.journal, log: this.log, reason })));
   }
 
-  async shutdown(reason = 'Stillframe closed') {
+  async shutdown(reason = 'Hitchhound closed') {
     clearInterval(this.timer);
     this.timer = null;
     await this.enqueue(() => this.end(reason));

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, Notification, session: electronSession } = require('electron');
+const { app, BrowserWindow, Menu, Notification, nativeTheme, session: electronSession } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { resolveDataDir, vendorDir } = require('./paths');
@@ -52,6 +52,11 @@ function start() {
     fs.appendFileSync(files.errors, `${new Date().toISOString()} ${where}: ${err?.stack || err}\n`);
   };
 
+  let win = null;
+  const send = (channel, payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+
   const state = {
     settings: normalizeSettings(readJson(files.settings, {})),
     profiles: readJson(files.profiles, { profiles: [] }).profiles || [],
@@ -59,9 +64,19 @@ function start() {
   const store = {
     get settings() { return state.settings; },
     get profiles() { return state.profiles; },
-    saveSettings(next) { state.settings = next; writeJson(files.settings, next); },
-    saveProfiles(next) { state.profiles = next; writeJson(files.profiles, { version: 1, profiles: next }); },
+    saveSettings(next) {
+      state.settings = next;
+      writeJson(files.settings, next);
+      nativeTheme.themeSource = next.appearance.theme;
+      send('settings', next);
+    },
+    saveProfiles(next) {
+      state.profiles = next;
+      writeJson(files.profiles, { version: 1, profiles: next });
+      send('profiles', next);
+    },
   };
+  nativeTheme.themeSource = state.settings.appearance.theme;
   if (!fs.existsSync(files.settings)) store.saveSettings(state.settings);
 
   const log = new ChangeLog(files.changes);
@@ -70,6 +85,7 @@ function start() {
   const perf = new PerfLog({
     dir: path.join(dataDir, 'frame-logs'),
     locate: () => locatePresentMon({ configuredPath: store.settings.tools.presentMonPath, vendorDir: vendor }),
+    windowSeconds: () => store.settings.frameLog.windowSeconds,
     log,
   });
   const recorder = new ClipRecorder({
@@ -84,10 +100,6 @@ function start() {
     journal, log, system, processes, perf, recorder,
   });
 
-  let win = null;
-  const send = (channel, payload) => {
-    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
-  };
   const notify = (title, body) => {
     send('notice', { title, body });
     if (Notification.isSupported() && !(win && win.isFocused())) new Notification({ title, body, silent: true }).show();
@@ -113,7 +125,7 @@ function start() {
     logError('uncaughtException', err);
     if (emergencyRestoreStarted) return;
     emergencyRestoreStarted = true;
-    restoreSnapshot({ system, journal, log, reason: 'Stillframe hit an error' })
+    restoreSnapshot({ system, journal, log, reason: 'Hitchhound hit an error' })
       .catch((e) => logError('emergency restore', e))
       .finally(() => app.exit(1));
   });
@@ -146,12 +158,13 @@ function start() {
     store.hotkeyState = hotkeys.apply(store.settings.hotkeys);
 
     win = new BrowserWindow({
-      width: 1180,
-      height: 780,
-      minWidth: 900,
+      width: 1240,
+      height: 820,
+      minWidth: 960,
       minHeight: 600,
-      backgroundColor: '#0f1115',
-      title: 'Stillframe',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#141113' : '#f3eee5',
+      title: 'Hitchhound',
+      icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
       webPreferences: {
         preload: path.join(__dirname, '..', 'preload', 'preload.js'),
         contextIsolation: true,

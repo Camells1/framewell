@@ -1,16 +1,28 @@
 'use strict';
 
+// Every user choice lives in one settings.json. normalizeSettings() turns anything on
+// disk (partial, hand-edited, imported) into a complete valid object; updateSettings()
+// applies UI changes and rejects invalid ones with a reason.
+
 const { normalizeName, protectedNameReason } = require('./protection');
+const { namingPatternError } = require('./names');
 
 const SETTINGS_VERSION = 1;
 
+const HOME_PANELS = ['rig', 'now', 'lastSession', 'telemetry', 'clips', 'tools'];
+const ACCENTS = ['#ffb547', '#ff6b5a', '#5fd3a0', '#62b6ff', '#b58cff', '#f2f0e9'];
+
 const DEFAULTS = Object.freeze({
   version: SETTINGS_VERSION,
+  setupDone: false,
+  appearance: { theme: 'system', accent: ACCENTS[0] },
+  home: { panels: HOME_PANELS.map((id) => ({ id, visible: true })) },
   clipFolder: null,
+  clipNaming: '{game}-{date}-{time}',
   hotkeys: { toggleRecording: 'Control+Alt+F9', saveReplay: 'Control+Alt+F10' },
   pausableProcesses: [],
   watchForGames: true,
-  frameLog: true,
+  frameLog: { enabled: true, units: 'fps', windowSeconds: 60 },
   capture: { source: 'desktop', monitor: 0, fps: 60, encoder: 'auto', quality: 'balanced', audioDevice: null },
   replay: { autoStart: false, seconds: 60 },
   tools: { ffmpegPath: null, presentMonPath: null },
@@ -19,6 +31,7 @@ const DEFAULTS = Object.freeze({
 const MODIFIERS = new Set(['Control', 'Alt', 'Shift', 'Super']);
 const KEY_RE = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Insert|Delete|Home|End|PageUp|PageDown|Pause|Scrolllock|num[0-9])$/;
 const BARE_OK_RE = /^F(?:1[3-9]|2[0-4])$/;
+const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 /**
  * Validate an Electron accelerator for a global hotkey. Returns an error string or null.
@@ -44,6 +57,16 @@ const str = (value, fallback) => (typeof value === 'string' && value.trim() ? va
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const int = (value, min, max, fallback) => (Number.isInteger(value) && value >= min && value <= max ? value : fallback);
 
+/** Known panels in the saved order, unknown ones dropped, missing ones appended. */
+function normalizePanels(list) {
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    if (p && HOME_PANELS.includes(p.id) && !out.some((o) => o.id === p.id)) out.push({ id: p.id, visible: p.visible !== false });
+  }
+  for (const id of HOME_PANELS) if (!out.some((o) => o.id === id)) out.push({ id, visible: true });
+  return out;
+}
+
 /** Turn whatever is on disk (old, partial or hand-edited) into a complete, valid settings object. */
 function normalizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -61,16 +84,30 @@ function normalizeSettings(raw) {
     if (!protectedNameReason(n) && !pausable.includes(n)) pausable.push(n);
   }
 
+  const look = src.appearance || {};
+  const frame = src.frameLog || {};
   const cap = src.capture || {};
   const replay = src.replay || {};
   const tools = src.tools || {};
+  const naming = str(src.clipNaming, d.clipNaming);
   return {
     version: SETTINGS_VERSION,
+    setupDone: bool(src.setupDone, d.setupDone),
+    appearance: {
+      theme: pick(look.theme, ['system', 'dark', 'light'], d.appearance.theme),
+      accent: COLOR_RE.test(look.accent || '') ? look.accent.toLowerCase() : d.appearance.accent,
+    },
+    home: { panels: normalizePanels(src.home?.panels) },
     clipFolder: str(src.clipFolder, null),
+    clipNaming: namingPatternError(naming) ? d.clipNaming : naming,
     hotkeys,
     pausableProcesses: pausable.sort(),
     watchForGames: bool(src.watchForGames, d.watchForGames),
-    frameLog: bool(src.frameLog, d.frameLog),
+    frameLog: {
+      enabled: bool(frame.enabled, d.frameLog.enabled),
+      units: pick(frame.units, ['fps', 'ms'], d.frameLog.units),
+      windowSeconds: pick(frame.windowSeconds, [30, 60, 120, 300], d.frameLog.windowSeconds),
+    },
     capture: {
       source: pick(cap.source, ['desktop', 'window'], d.capture.source),
       monitor: int(cap.monitor, 0, 15, d.capture.monitor),
@@ -111,11 +148,19 @@ function updateSettings(current, patch) {
       if (err) errors.push(`${name}: ${err}`);
     }
   }
+  if (patch.appearance?.accent !== undefined && !COLOR_RE.test(patch.appearance.accent)) errors.push('accent must be a colour like #ffb547');
+  if (patch.clipNaming !== undefined) {
+    const err = namingPatternError(patch.clipNaming);
+    if (err) errors.push(`clip naming: ${err}`);
+  }
   if (errors.length) return { settings: current, errors };
   const next = normalizeSettings({
     ...current,
     ...patch,
+    appearance: { ...current.appearance, ...patch.appearance },
+    home: patch.home || current.home,
     hotkeys: { ...current.hotkeys, ...patch.hotkeys },
+    frameLog: { ...current.frameLog, ...patch.frameLog },
     capture: { ...current.capture, ...patch.capture },
     replay: { ...current.replay, ...patch.replay },
     tools: { ...current.tools, ...patch.tools },
@@ -123,4 +168,17 @@ function updateSettings(current, patch) {
   return { settings: next, errors };
 }
 
-module.exports = { DEFAULTS, normalizeSettings, updateSettings, hotkeyError };
+/**
+ * Defaults, keeping what is tied to this PC or was explicitly approved: the clip folder,
+ * tool paths, the pausable list (each name was confirmed once) and the finished setup.
+ */
+function resetSettings(current) {
+  return normalizeSettings({
+    setupDone: current.setupDone,
+    clipFolder: current.clipFolder,
+    pausableProcesses: current.pausableProcesses,
+    tools: current.tools,
+  });
+}
+
+module.exports = { DEFAULTS, HOME_PANELS, ACCENTS, normalizeSettings, updateSettings, resetSettings, hotkeyError };

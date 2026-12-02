@@ -10,12 +10,19 @@ const { frameStats, graphPoints } = require('./stats');
 const { uniqueName } = require('../names');
 const { readJson, writeJson } = require('../store');
 
-const LIVE_WINDOW = 3000;
+
+/** The frames covering the last `seconds` of play. */
+function lastSeconds(frames, seconds) {
+  let ms = 0;
+  let i = frames.length;
+  while (i > 0 && ms < seconds * 1000) ms += frames[--i];
+  return frames.slice(i);
+}
 
 class PerfLog {
   /** dir: sessions folder; locate(): PresentMon path or null. */
-  constructor({ dir, locate, log }) {
-    Object.assign(this, { dir, locate, log });
+  constructor({ dir, locate, log, windowSeconds = () => 60 }) {
+    Object.assign(this, { dir, locate, log, windowSeconds });
     this.capture = null;
     this.state = { status: 'idle' };
     this.listeners = new Set();
@@ -64,7 +71,7 @@ class PerfLog {
   /** Current stats for the UI while a capture runs. */
   live() {
     const primary = this.capture?.collector.primary();
-    const recent = (primary?.frames || []).slice(-LIVE_WINDOW);
+    const recent = lastSeconds(primary?.frames || [], this.windowSeconds());
     return {
       ...this.state,
       app: primary?.app || null,
