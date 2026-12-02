@@ -92,7 +92,10 @@ class Cdp {
   send(method, params = {}) {
     const id = ++this.id;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve) => this.pending.set(id, resolve));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} timed out`)); }, 20000);
+      this.pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    });
   }
 
   async eval(expression) {
