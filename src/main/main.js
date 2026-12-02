@@ -1,0 +1,178 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, Notification, session: electronSession } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { resolveDataDir, vendorDir } = require('./paths');
+
+// Decide the data folder before Electron touches the default one on C:.
+const dataDir = resolveDataDir({
+  argv: process.argv,
+  env: process.env,
+  isPackaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  exePath: process.execPath,
+  fallback: app.getPath('userData'),
+});
+app.setPath('userData', dataDir);
+app.setPath('sessionData', path.join(dataDir, 'chromium'));
+app.setPath('crashDumps', path.join(dataDir, 'crashes'));
+app.setAppLogsPath(path.join(dataDir, 'logs'));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  start();
+}
+
+function start() {
+  const { readJson, writeJson } = require('./store');
+  const { ChangeLog } = require('./changelog');
+  const { normalizeSettings } = require('./settings');
+  const { SnapshotJournal, restoreSnapshot } = require('./snapshot');
+  const { SessionManager } = require('./session');
+  const { PerfLog } = require('./perf/perflog');
+  const { locatePresentMon } = require('./perf/presentmon');
+  const { ClipRecorder } = require('./clips/recorder');
+  const { Hotkeys } = require('./hotkeys');
+  const processes = require('./system/processes');
+  const { registerIpc } = require('./ipc');
+
+  const files = {
+    settings: path.join(dataDir, 'settings.json'),
+    profiles: path.join(dataDir, 'profiles.json'),
+    snapshot: path.join(dataDir, 'pending-snapshot.json'),
+    changes: path.join(dataDir, 'logs', 'changes.jsonl'),
+    errors: path.join(dataDir, 'logs', 'errors.log'),
+  };
+  const vendor = vendorDir({ isPackaged: app.isPackaged, appPath: app.getAppPath(), resourcesPath: process.resourcesPath });
+
+  const logError = (where, err) => {
+    fs.mkdirSync(path.dirname(files.errors), { recursive: true });
+    fs.appendFileSync(files.errors, `${new Date().toISOString()} ${where}: ${err?.stack || err}\n`);
+  };
+
+  const state = {
+    settings: normalizeSettings(readJson(files.settings, {})),
+    profiles: readJson(files.profiles, { profiles: [] }).profiles || [],
+  };
+  const store = {
+    get settings() { return state.settings; },
+    get profiles() { return state.profiles; },
+    saveSettings(next) { state.settings = next; writeJson(files.settings, next); },
+    saveProfiles(next) { state.profiles = next; writeJson(files.profiles, { version: 1, profiles: next }); },
+  };
+  if (!fs.existsSync(files.settings)) store.saveSettings(state.settings);
+
+  const log = new ChangeLog(files.changes);
+  const journal = new SnapshotJournal(files.snapshot);
+  const system = processes.systemAdapter();
+  const perf = new PerfLog({
+    dir: path.join(dataDir, 'frame-logs'),
+    locate: () => locatePresentMon({ configuredPath: store.settings.tools.presentMonPath, vendorDir: vendor }),
+    log,
+  });
+  const recorder = new ClipRecorder({
+    getSettings: () => store.settings,
+    bufferDir: path.join(dataDir, 'replay-buffer'),
+    windowTitle: processes.mainWindowTitle,
+    log,
+  });
+  const sessionManager = new SessionManager({
+    getProfiles: () => store.profiles,
+    getSettings: () => store.settings,
+    journal, log, system, processes, perf, recorder,
+  });
+
+  let win = null;
+  const send = (channel, payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+  const notify = (title, body) => {
+    send('notice', { title, body });
+    if (Notification.isSupported() && !(win && win.isFocused())) new Notification({ title, body, silent: true }).show();
+  };
+
+  const hotkeys = new Hotkeys({
+    toggleRecording: () => recorder.toggleRecording(sessionManager.captureContext())
+      .then((file) => notify(recorder.status().recording ? 'Recording started' : 'Clip saved', path.basename(file || '')))
+      .catch((err) => notify('Recording failed', err.message)),
+    saveReplay: () => recorder.saveReplay(sessionManager.captureContext())
+      .then((file) => notify('Replay saved', path.basename(file)))
+      .catch((err) => notify('Replay not saved', err.message)),
+  });
+
+  log.onWrite((entry) => send('change', entry));
+  sessionManager.on('change', (s) => send('session', s));
+  perf.onChange((p) => send('perf', p));
+  recorder.onChange((s) => send('clips', s));
+
+  // Last line of defence: an unexpected error must not leave processes paused.
+  let emergencyRestoreStarted = false;
+  process.on('uncaughtException', (err) => {
+    logError('uncaughtException', err);
+    if (emergencyRestoreStarted) return;
+    emergencyRestoreStarted = true;
+    restoreSnapshot({ system, journal, log, reason: 'Stillframe hit an error' })
+      .catch((e) => logError('emergency restore', e))
+      .finally(() => app.exit(1));
+  });
+  process.on('unhandledRejection', (err) => logError('unhandledRejection', err));
+
+  let quitting = false;
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    hotkeys.dispose();
+    Promise.allSettled([recorder.shutdown(), sessionManager.shutdown()])
+      .then((results) => results.filter((r) => r.status === 'rejected').forEach((r) => logError('shutdown', r.reason)))
+      .finally(() => app.exit(0));
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    // No permission (camera, mic, notifications from the page, etc.) is ever granted to the UI.
+    electronSession.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+
+    registerIpc({ app, store, log, journal, sessionManager, perf, recorder, hotkeys, processes, dataDir, vendor, getWindow: () => win });
+    store.hotkeyState = hotkeys.apply(store.settings.hotkeys);
+
+    win = new BrowserWindow({
+      width: 1180,
+      height: 780,
+      minWidth: 900,
+      minHeight: 600,
+      backgroundColor: '#0f1115',
+      title: 'Stillframe',
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'preload.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        spellcheck: false,
+      },
+    });
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // Windows logoff/shutdown: undo changes while we still can.
+    win.on('session-end', () => {
+      sessionManager.shutdown('Windows is signing out').catch((err) => logError('session-end', err));
+    });
+    win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+    try {
+      await sessionManager.start();
+    } catch (err) {
+      logError('session start', err);
+      sessionManager.fail(err);
+    }
+  });
+}

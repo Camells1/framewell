@@ -1,0 +1,28 @@
+{
+  "name": "stillframe",
+  "productName": "Stillframe",
+  "version": "0.1.0",
+  "description": "Game profiles, frame-time logging and clips for Windows. Local only, every change reversible.",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/main.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "fetch:presentmon": "node scripts/fetch-presentmon.js"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.3.0",
+    "koffi": "3.3.8"
+  },
+  "devDependencies": {
+    "electron": "44.4.5"
+  },
+  "allowScripts": {
+    "electron@44.4.5": true,
+    "ffmpeg-static@5.3.0": true
+  }
+}

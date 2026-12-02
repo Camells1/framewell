@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Stillframe</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 5v14M16 5v14"/></svg>
+      <span>Stillframe</span>
+    </div>
+    <nav id="nav">
+      <button data-view="home">Home</button>
+      <button data-view="profiles">Profiles</button>
+      <button data-view="performance">Performance</button>
+      <button data-view="clips">Clips</button>
+      <button data-view="activity">Activity</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="sidebar-foot" id="sidebar-foot"></div>
+  </aside>
+  <main>
+    <header class="statusbar" id="statusbar"></header>
+    <section id="view" class="view"></section>
+  </main>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
