@@ -1,7 +1,7 @@
 'use strict';
 
-// Rasterises the Hitchhound mark (same shapes as assets/icon.svg) to assets/icon.png,
-// 256 px with 4x4 supersampling, using only Node. Run: node scripts/make-icon.js
+// Rasterises the Framewell mark (same shapes as src/renderer/logo.js and assets/icon.svg)
+// to assets/icon.png, 256 px with 4x4 supersampling, using only Node. Run: npm run icon
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +11,7 @@ const SIZE = 256;
 const S = SIZE / 32;
 const AMBER = [0xff, 0xb5, 0x47];
 const INK = [0x1b, 0x14, 0x10];
-const HEAD = [[8, 27], [8.6, 13.5], [11.5, 5.5], [14.6, 11.8], [19.5, 11.8], [27, 16.6], [26.2, 20.6], [18.4, 20.6], [14.2, 27]];
+const RECTS = [[9, 7, 4.5, 18], [9, 7, 14, 4.5], [9, 14.25, 10, 4], [19, 20.5, 4.5, 4.5]];
 
 function inRoundRect(x, y) {
   const r = 9;
@@ -20,20 +20,9 @@ function inRoundRect(x, y) {
   return x >= 1 && x <= 31 && y >= 1 && y <= 31 && (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 }
 
-function inPolygon(x, y, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 function sample(x, y) {
   if (!inRoundRect(x, y)) return null;
-  if ((x - 18.2) ** 2 + (y - 15.3) ** 2 <= 1.45 ** 2) return AMBER;
-  return inPolygon(x, y, HEAD) ? INK : AMBER;
+  return RECTS.some(([rx, ry, w, h]) => x >= rx && x <= rx + w && y >= ry && y <= ry + h) ? INK : AMBER;
 }
 
 const raw = Buffer.alloc(SIZE * (SIZE * 4 + 1));

@@ -18,7 +18,7 @@ const { audioDevices } = require('./clips/ffmpeg');
 const { locatePresentMon } = require('./perf/presentmon');
 
 function registerIpc(ctx) {
-  const { app, store, log, sessionManager, perf, recorder, hotkeys, processes, dataDir, vendor, getWindow } = ctx;
+  const { app, store, log, sessionManager, perf, recorder, hotkeys, processes, scanner, dataDir, vendor, getWindow } = ctx;
 
   const handle = (channel, fn) => ipcMain.handle(channel, async (_event, ...args) => {
     try {
@@ -37,6 +37,8 @@ function registerIpc(ctx) {
     clipEnv: await recorder.environment(),
     displays: screen.getAllDisplays().length,
   }));
+
+  handle('app:quit', () => { setImmediate(() => app.quit()); });
 
   handle('hardware:get', async (refresh) => {
     if (!hardwareCache || refresh) hardwareCache = detectHardware();
@@ -106,7 +108,7 @@ function registerIpc(ctx) {
   });
 
   // Clips
-  handle('clips:list', () => listClips(store.settings.clipFolder));
+  handle('clips:list', (limit) => listClips(store.settings.clipFolder, Number.isInteger(limit) ? Math.min(limit, 500) : 100));
   handle('clips:status', () => recorder.status());
   handle('clips:toggleRecording', () => recorder.toggleRecording(sessionManager.captureContext()));
   handle('clips:startReplay', () => recorder.startReplay(sessionManager.captureContext()));
@@ -162,7 +164,7 @@ function registerIpc(ctx) {
       buttons: ['Allow pausing', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
-      message: `Allow Hitchhound to pause ${name}?`,
+      message: `Allow Framewell to pause ${name}?`,
       detail: 'While a profile that lists it is active, every running copy of this program is frozen (it uses no CPU and does not respond) and is resumed when the game closes.\n\nOnly add programs you are happy to freeze, such as launchers, updaters or chat apps you do not need in-game. If it holds a voice call or a download, that will stall.',
     });
     if (response !== 0) return store.settings;
@@ -222,8 +224,8 @@ function registerIpc(ctx) {
   handle('transfer:export', async () => {
     const res = await dialog.showSaveDialog(getWindow(), {
       title: 'Export settings and profiles',
-      defaultPath: `hitchhound-backup-${new Date().toISOString().slice(0, 10)}.json`,
-      filters: [{ name: 'Hitchhound backup', extensions: ['json'] }],
+      defaultPath: `framewell-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: 'Framewell backup', extensions: ['json'] }],
     });
     if (res.canceled || !res.filePath) return null;
     fs.writeFileSync(res.filePath, JSON.stringify(buildExport(store.settings, store.profiles, app.getVersion()), null, 2));
@@ -232,7 +234,7 @@ function registerIpc(ctx) {
   });
   handle('transfer:import', async () => {
     const res = await dialog.showOpenDialog(getWindow(), {
-      title: 'Import settings and profiles', filters: [{ name: 'Hitchhound backup', extensions: ['json'] }], properties: ['openFile'],
+      title: 'Import settings and profiles', filters: [{ name: 'Framewell backup', extensions: ['json'] }], properties: ['openFile'],
     });
     if (res.canceled) return null;
     let text;
@@ -271,6 +273,19 @@ function registerIpc(ctx) {
     store.hotkeyState = hotkeys.apply(settings.hotkeys);
     log.write({ action: 'transfer.import', detail: `Imported ${profiles.length} profiles and settings from ${res.filePaths[0]}` });
     return { settings, profiles, clipFolderDropped: parsed.settings.clipFolder && !settings.clipFolder };
+  });
+
+  // Game detection: suggestions only. Nothing is applied until the user saves a profile.
+  handle('detect:scan', async () => ({ running: await scanner.scan(), library: await scanner.libraries(true) }));
+  handle('detect:decide', (exePath, decision) => {
+    if (typeof exePath !== 'string' || !/.exe$/i.test(exePath)) throw new Error('Not an .exe path.');
+    if (!['game', 'not-game', null].includes(decision)) throw new Error('Unknown answer.');
+    const decisions = { ...store.settings.detection.decisions };
+    if (decision) decisions[exePath.toLowerCase()] = decision;
+    else delete decisions[exePath.toLowerCase()];
+    const { settings } = updateSettings(store.settings, { detection: { decisions } });
+    store.saveSettings(settings);
+    return settings;
   });
 
   handle('changes:recent', () => log.recent(300));

@@ -128,7 +128,7 @@ class SessionManager extends EventEmitter {
     return this.enqueue(() => (this.active ? this.end(reason) : restoreSnapshot({ system: this.system, journal: this.journal, log: this.log, reason })));
   }
 
-  async shutdown(reason = 'Hitchhound closed') {
+  async shutdown(reason = 'Framewell closed') {
     clearInterval(this.timer);
     this.timer = null;
     await this.enqueue(() => this.end(reason));

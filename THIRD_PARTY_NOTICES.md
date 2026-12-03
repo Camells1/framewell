@@ -1,6 +1,6 @@
 # Third-party software
 
-Hitchhound's own code is MIT licensed (see `LICENSE`). It runs or links the following.
+Framewell's own code is MIT licensed (see `LICENSE`). It runs or links the following.
 Full licence texts are in `licenses/`.
 
 | Component | Used for | Licence | How it gets here |
@@ -10,7 +10,7 @@ Full licence texts are in `licenses/`.
 | [Electron](https://www.electronjs.org) 44.4.5 | Application shell | MIT (`licenses/electron-LICENSE.txt`); Chromium components carry their own notices in `node_modules/electron/dist/LICENSES.chromium.html` | npm |
 | [Koffi](https://koffi.dev) 3.3.8 | Calling Windows APIs (process list, suspend/resume, power plans) without a C++ toolchain | MIT (`licenses/koffi-LICENSE.txt`) | npm |
 
-PresentMon and FFmpeg are separate programs that Hitchhound starts with command-line
-arguments; they are not linked into Hitchhound. If you redistribute a build that
+PresentMon and FFmpeg are separate programs that Framewell starts with command-line
+arguments; they are not linked into Framewell. If you redistribute a build that
 includes the FFmpeg binary, the GPL v3 applies to that binary: ship its licence and
 point to its source as above.

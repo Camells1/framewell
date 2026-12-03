@@ -3,7 +3,7 @@
 // Apply a profile and undo it again.
 //
 // Before touching anything, the previous state is written to a journal file on disk.
-// Each change is recorded in the journal *before* it is made, so if Hitchhound crashes
+// Each change is recorded in the journal *before* it is made, so if Framewell crashes
 // (or the PC loses power) mid-session, the next launch can still undo everything.
 // Undoing something that never happened is harmless: resuming a process that is not
 // suspended does nothing, and the power plan is only restored if we were the ones
@@ -156,7 +156,7 @@ async function restoreSnapshot({ system, journal, log, reason }) {
         log.write({ action: 'powerplan.restore', detail: `Power plan restored to ${snap.powerPlan.previousName}`, from: current.guid, to: snap.powerPlan.previous });
       } else {
         result.powerPlan = { leftAs: current.guid };
-        log.write({ action: 'powerplan.restore', detail: `Power plan was changed outside Hitchhound (now ${current.name}); left as is` });
+        log.write({ action: 'powerplan.restore', detail: `Power plan was changed outside Framewell (now ${current.name}); left as is` });
       }
     } catch (err) {
       planFailed = true;

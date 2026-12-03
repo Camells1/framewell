@@ -4,3 +4,6 @@ node_modules/
 dist/
 vendor/presentmon/*.exe
 *.log
+.measure-data/
+.detect-data/
+.mem-baseline/

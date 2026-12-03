@@ -3,7 +3,7 @@
 // Runs Intel PresentMon (MIT, bundled in vendor/presentmon) against the game and reads
 // its CSV from stdout as it streams (PresentMon keeps its own output file locked, so
 // that cannot be read live). The same text is written unchanged to the session CSV.
-// Hitchhound never elevates PresentMon: capture works when the user is an administrator
+// Framewell never elevates PresentMon: capture works when the user is an administrator
 // running elevated, or a member of "Performance Log Users".
 
 const fs = require('node:fs');
@@ -12,7 +12,7 @@ const { spawn } = require('node:child_process');
 const { run, findExecutable } = require('../system/exec');
 const { FrameCollector } = require('./frames');
 
-const SESSION_NAME = 'HitchhoundCapture';
+const SESSION_NAME = 'FramewellCapture';
 const UPDATE_MS = 1000;
 
 function locatePresentMon({ configuredPath, vendorDir }) {
@@ -21,7 +21,7 @@ function locatePresentMon({ configuredPath, vendorDir }) {
 
 function explainFailure(text) {
   if (/access|denied|privilege|elevat/i.test(text)) {
-    return 'Windows refused the frame-time trace. Frame capture needs your account in the "Performance Log Users" group, or Hitchhound started as administrator. See the README for how to add the group yourself.';
+    return 'Windows refused the frame-time trace. Frame capture needs your account in the "Performance Log Users" group, or Framewell started as administrator. See the README for how to add the group yourself.';
   }
   return `PresentMon stopped: ${text.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 240) || 'no output'}`;
 }

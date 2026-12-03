@@ -7,7 +7,7 @@ const { normalizeSettings } = require('./settings');
 const { validateProfile } = require('./profiles');
 const { protectedNameReason, normalizeName } = require('./protection');
 
-const FORMAT = 'hitchhound-backup';
+const FORMAT = 'framewell-backup';
 const VERSION = 1;
 
 function buildExport(settings, profiles, appVersion) {
@@ -28,7 +28,7 @@ function parseImport(text, current) {
     return { errors: [`The file is not valid JSON (${err.message}).`] };
   }
   if (!data || typeof data !== 'object' || data.format !== FORMAT) {
-    return { errors: [`This is not a Hitchhound export: it should contain "format": "${FORMAT}".`] };
+    return { errors: [`This is not a Framewell export: it should contain "format": "${FORMAT}".`] };
   }
   if (data.version !== VERSION) {
     return { errors: [`Export version ${data.version} is not supported (this app reads version ${VERSION}). Update the app or re-export.`] };

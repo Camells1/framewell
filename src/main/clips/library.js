@@ -5,14 +5,14 @@ const path = require('node:path');
 
 const VIDEO_EXT = new Set(['.mp4', '.mkv']);
 
-/** Clips in the folder, newest first: [{ name, path, bytes, modified }]. */
-function listClips(folder) {
-  if (!folder) return [];
+/** Newest clips first, at most `limit`: { clips: [{ name, path, bytes, modified }], total }. */
+function listClips(folder, limit = 100) {
+  if (!folder) return { clips: [], total: 0 };
   let names = [];
   try {
     names = fs.readdirSync(folder);
   } catch {
-    return [];
+    return { clips: [], total: 0 };
   }
   const out = [];
   for (const name of names) {
@@ -24,7 +24,8 @@ function listClips(folder) {
       // Deleted between readdir and stat.
     }
   }
-  return out.sort((a, b) => b.modified.localeCompare(a.modified));
+  out.sort((a, b) => b.modified.localeCompare(a.modified));
+  return { clips: out.slice(0, limit), total: out.length };
 }
 
 /** Resolve a clip name to a path inside the folder, refusing anything that escapes it. */

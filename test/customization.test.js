@@ -102,11 +102,11 @@ test('export then import round-trips settings and profiles', () => {
 test('bad import files are rejected with a clear reason', () => {
   const here = normalizeSettings({});
   assert.match(parseImport('{not json', here).errors[0], /not valid JSON/);
-  assert.match(parseImport('{"hello":1}', here).errors[0], /not a Hitchhound export/);
-  assert.match(parseImport('{"format":"hitchhound-backup","version":9}', here).errors[0], /version 9/);
-  assert.match(parseImport('{"format":"hitchhound-backup","version":1,"settings":{},"profiles":{}}', here).errors[0], /profiles/);
+  assert.match(parseImport('{"hello":1}', here).errors[0], /not a Framewell export/);
+  assert.match(parseImport('{"format":"framewell-backup","version":9}', here).errors[0], /version 9/);
+  assert.match(parseImport('{"format":"framewell-backup","version":1,"settings":{},"profiles":{}}', here).errors[0], /profiles/);
   const bad = parseImport(JSON.stringify({
-    format: 'hitchhound-backup', version: 1,
+    format: 'framewell-backup', version: 1,
     settings: { pausableProcesses: ['lsass.exe'] },
     profiles: [{ name: 'X', target: { type: 'exe', exeName: 'x.exe' }, pauseProcesses: ['chrome.exe'] }, { name: '' }],
   }), here);

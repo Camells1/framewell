@@ -1,4 +1,4 @@
-import { api, h, card, attempt, clear, when, fmt, icon, button, empty, pageHead, segmented, confirmModal, rate } from '../ui.js';
+import { api, h, card, attempt, clear, when, fmt, button, empty, pageHead, segmented, confirmModal, rate } from '../ui.js';
 import { shared, navigate } from '../state.js';
 import { drawFrameGraph, attachHover } from '../graph.js';
 
@@ -78,7 +78,7 @@ export function onPerf(p) {
 
   if (p.available === false && p.status !== 'recording') {
     liveGraph = null;
-    clear(liveEl).append(h('div.notice', icon('warn', 18), h('div.grow',
+    clear(liveEl).append(h('div.notice', h('div.grow',
       h('strong', 'Frame logging is off: PresentMon was not found.'),
       h('div.muted', 'From source, run "npm run fetch:presentmon". Or point Settings → Tools at PresentMon.exe.'),
       button('Open Settings', () => navigate('settings'), { kind: 'small' }))));
@@ -86,14 +86,13 @@ export function onPerf(p) {
   }
   if (p.status === 'error' || p.status === 'unavailable') {
     liveGraph = null;
-    clear(liveEl).append(h('div.notice.bad', icon('warn', 18), h('div.grow', h('strong', 'Frame logging stopped'), h('div', p.message))));
+    clear(liveEl).append(h('div.notice.bad', h('div.grow', h('strong', 'Frame logging stopped'), h('div', p.message))));
     return;
   }
   if (p.status !== 'recording') {
     liveGraph = null;
-    clear(liveEl).append(card(['frames', 'Live'], h('div.watch',
-      h('div.radar', icon('frames', 20)),
-      h('div', h('div', { style: 'font:600 17px var(--display)' }, 'Waiting for a game'),
+    clear(liveEl).append(card('Live', h('div.watch',
+      h('div', h('div.watch-title', 'Waiting for a game'),
         h('div.muted.small', p.lastMessage || 'Logging starts by itself when a profiled game starts.')))));
     return;
   }
@@ -101,8 +100,8 @@ export function onPerf(p) {
   if (!liveGraph) {
     liveGraph = graphBox();
     liveGraph.stats = h('div.bignums');
-    clear(liveEl).append(card(['frames', `Live · ${p.gameName}`],
-      h('div.row.spread', liveGraph.stats, h('span.pill.good', h('span.dot.live'), p.app || 'capturing')),
+    clear(liveEl).append(card(`Live · ${p.gameName}`,
+      h('div.row.spread', liveGraph.stats, h('span.state.good', `Capturing ${p.app || ''}`.trim())),
       liveGraph.el,
       h('p.faint.small', { style: 'margin:8px 0 0' }, `Last ${shared.settings.frameLog.windowSeconds}s. Red bands are hitches: frames that took far longer than their neighbours.`)));
   }
@@ -118,7 +117,7 @@ async function renderHistory() {
   if (!historyEl) return;
   clear(historyEl);
   if (!list.length) {
-    historyEl.append(h('div.card', empty('frames', 'No saved sessions', 'Each time a profiled game closes, its frame log is saved here with average FPS and 1% lows.',
+    historyEl.append(h('div.card', empty('No saved sessions', 'Each time a profiled game closes, its frame log is saved here with average FPS and 1% lows.',
       button('Set up a profile', () => navigate('profiles'), { kind: 'small' }))));
     return;
   }
@@ -131,7 +130,7 @@ async function renderHistory() {
     h('td.num.num', cell(s.stats.avgFps)),
     h('td.num.num', cell(s.stats.low1Fps)),
     h('td.num.num', cell(s.stats.low01Fps))));
-  historyEl.append(card(['activity', `Saved sessions · ${list.length}`], h('table',
+  historyEl.append(card(`Saved sessions · ${list.length}`, h('table',
     h('thead', h('tr', h('th', 'Started'), h('th', 'Game'), h('th.num', 'Length'), h('th.num', `Avg ${u}`), h('th.num', `1% low ${u}`), h('th.num', `0.1% low ${u}`))),
     h('tbody', rows))));
 }
@@ -146,7 +145,7 @@ async function openDetail(id, tr) {
   if (!s || !detailEl) return;
   lastDetail = s;
   const g = graphBox();
-  clear(detailEl).append(card(['frames', `${s.gameName} · ${when(s.startedAt)}`],
+  clear(detailEl).append(card(`${s.gameName} · ${when(s.startedAt)}`,
     h('div.bignums',
       bignum('average', s.stats.avgFps, true),
       bignum('1% low', s.stats.low1Fps),
@@ -156,7 +155,7 @@ async function openDetail(id, tr) {
     g.el,
     h('p.faint.small', `Captured ${s.app}. 1% low is the rate at the 99th-percentile frame time. File: ${s.csv}`),
     h('div.row',
-      button('Show CSV in folder', () => api.call('perf:showCsv', id), { icon: 'folder' }),
+      button('Show CSV in folder', () => api.call('perf:showCsv', id)),
       button('Delete', async () => {
         if (!(await confirmModal('Delete this frame log?', 'The CSV and its summary are removed permanently.', { ok: 'Delete', danger: true }))) return;
         if (await attempt(() => api.call('perf:delete', id))) {
@@ -165,7 +164,7 @@ async function openDetail(id, tr) {
           lastDetail = null;
           renderHistory();
         }
-      }, { kind: 'danger', icon: 'trash' }))));
+      }, { kind: 'danger' }))));
   requestAnimationFrame(() => drawFrameGraph(g.canvas, s.points, units()));
   detailEl.scrollIntoView({ block: 'nearest' });
 }

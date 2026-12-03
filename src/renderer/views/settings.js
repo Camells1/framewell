@@ -1,4 +1,4 @@
-import { api, h, card, na, attempt, clear, toast, icon, button, segmented, pageHead, confirmModal, modal } from '../ui.js';
+import { api, h, card, na, attempt, clear, toast, button, segmented, pageHead, confirmModal, modal } from '../ui.js';
 import { shared } from '../state.js';
 
 let root = null;
@@ -40,8 +40,8 @@ export function accentPicker(value, onpick) {
     custom);
 }
 
-function section(id, iconName, title, ...body) {
-  return h('div.card', { id: `set-${id}`, style: 'margin-top:14px' }, h('h2', icon(iconName, 15), title), ...body);
+function section(id, title, ...body) {
+  return h('div.card', { id: `set-${id}`, style: 'margin-top:14px' }, h('h2', title), ...body);
 }
 
 function toggle(label, checked, onchange, hint) {
@@ -59,7 +59,7 @@ function draw() {
   if (!root) return;
   const scroll = root.scrollTop;
   clear(root);
-  const jump = [['look', 'Appearance'], ['home', 'Home'], ['clips', 'Clips'], ['frames', 'Frame log'], ['keys', 'Hotkeys'], ['pause', 'Pausing'], ['tools', 'Tools'], ['backup', 'Backup']];
+  const jump = [['look', 'Appearance'], ['watch', 'General'], ['home', 'Home'], ['clips', 'Clips'], ['frames', 'Frame log'], ['keys', 'Hotkeys'], ['pause', 'Pausing'], ['tools', 'Tools'], ['backup', 'Backup']];
   root.append(
     pageHead('Settings', 'Make it yours', 'Everything here lives in one settings.json in the data folder.'),
     h('div.row', jump.map(([id, label]) => button(label, () => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth' }), { kind: 'small ghost' }))),
@@ -69,7 +69,7 @@ function draw() {
 
 function appearance() {
   const s = S();
-  return section('look', 'eye', 'Appearance',
+  return section('look', 'Appearance',
     h('div.grid-2',
       h('div', h('span.label', 'Theme'), segmented([['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], s.appearance.theme, (v) => update({ appearance: { theme: v } }))),
       h('div', h('span.label', 'Accent colour'), accentPicker(s.appearance.accent, (accent) => update({ appearance: { accent } })))));
@@ -83,20 +83,27 @@ function homeLayout() {
     [next[i], next[i + d]] = [next[i + d], next[i]];
     save(next);
   };
-  return section('home', 'home', 'Home layout',
+  return section('home', 'Home layout',
     h('p.muted.small', { style: 'margin-top:-6px' }, 'Which panels the home screen shows, top to bottom.'),
     h('table', h('tbody', panels.map((p, i) => h('tr',
       h('td', toggle(PANEL_NAMES[p.id], p.visible, (v) => save(panels.map((x) => (x.id === p.id ? { ...x, visible: v } : x))))),
       h('td.num', h('div.row.nowrap', { style: 'justify-content:flex-end' },
-        button('', () => moveBy(i, -1), { kind: 'ghost icon-only', icon: 'up', title: 'Move up', disabled: i === 0 }),
-        button('', () => moveBy(i, 1), { kind: 'ghost icon-only', icon: 'down', title: 'Move down', disabled: i === panels.length - 1 }))))))));
+        button('Up', () => moveBy(i, -1), { kind: 'ghost small', title: 'Move up', disabled: i === 0 }),
+        button('Down', () => moveBy(i, 1), { kind: 'ghost small', title: 'Move down', disabled: i === panels.length - 1 }))))))));
 }
 
 function general() {
   const s = S();
-  return section('watch', 'eye', 'Game detection',
+  return section('watch', 'General', h('div.stack',
     toggle('Watch for games and apply their profiles', s.watchForGames, (v) => update({ watchForGames: v }),
-      'Checks the list of running programs every 2 seconds. Nothing else is read.'));
+      'Checks the list of running programs every 2 seconds. Only games you made a profile for are ever changed.'),
+    toggle('Suggest programs that look like games', s.detection.suggest, (v) => update({ detection: { suggest: v } }),
+      'Every 10 seconds, new windowed programs are scored once. You are asked; nothing is applied.'),
+    toggle('Closing the window keeps Framewell in the tray', s.closeToTray, (v) => update({ closeToTray: v }),
+      'The window is unloaded to save memory; profiles, hotkeys and recording keep working. Quit from the tray menu.'),
+    toggle('Draw this window with the GPU', s.gpuInterface, (v) => update({ gpuInterface: v }, 'Applies the next time Framewell starts'),
+      'Off keeps video memory and GPU time for your game and uses less RAM. Takes effect after a restart.'),
+    h('div', button('Quit Framewell', () => api.call('app:quit'), { kind: 'ghost small' }), h('span.faint.small', ' Undoes any active profile first.'))));
 }
 
 function clipsSection() {
@@ -123,11 +130,11 @@ function clipsSection() {
   naming.addEventListener('input', showExample);
   showExample();
 
-  return section('clips', 'clips', 'Clips',
+  return section('clips', 'Clips',
     h('div.stack',
       h('div', h('span.label', 'Clip folder'), h('div.row',
         s.clipFolder ? h('code', s.clipFolder) : na('not chosen'),
-        button('Choose…', () => attempt(() => api.call('settings:pickClipFolder')), { kind: 'small', icon: 'folder' }))),
+        button('Choose…', () => attempt(() => api.call('settings:pickClipFolder')), { kind: 'small' }))),
       h('div', h('span.label', 'File names'), h('div.row.nowrap', naming,
         button('Save', () => update({ clipNaming: naming.value }, 'Clip naming saved'), { kind: 'small' })),
       h('div.faint.small', { style: 'margin-top:6px' }, 'Use {game}, {date} and {time}. A number is added if a name is taken.'), example),
@@ -145,7 +152,7 @@ function clipsSection() {
 
 function frameLog() {
   const f = S().frameLog;
-  return section('frames', 'frames', 'Frame log',
+  return section('frames', 'Frame log',
     h('div.stack',
       toggle('Log frame times while a profile is active', f.enabled, (v) => update({ frameLog: { enabled: v } }), 'Uses PresentMon. Each profile can also turn this off.'),
       h('div.grid-2',
@@ -193,15 +200,15 @@ function hotkeys() {
     return h('tr', h('td', label), h('td', input), h('td', status),
       h('td.num', accel ? button('Disable', () => update({ hotkeys: { [action]: null } }), { kind: 'small ghost' }) : null));
   });
-  return section('keys', 'keyboard', 'Hotkeys',
+  return section('keys', 'Hotkeys',
     h('table', h('tbody', rows)),
-    h('p.faint.small', 'These work everywhere, including in games. A modifier (Ctrl, Alt, Shift or Win) is required except for F13–F24. Windows tells Hitchhound only when these exact combinations are pressed; no other keys are seen or stored.'));
+    h('p.faint.small', 'These work everywhere, including in games. A modifier (Ctrl, Alt, Shift or Win) is required except for F13–F24. Windows tells Framewell only when these exact combinations are pressed; no other keys are seen or stored.'));
 }
 
 function pausable() {
   const s = S();
   const chips = s.pausableProcesses.map((n) => h('span.chip', n,
-    h('button', { title: `Remove ${n}`, onclick: () => attempt(() => api.call('settings:removePausable', n)) }, icon('x', 13))));
+    h('button', { title: `Remove ${n}`, onclick: () => attempt(() => api.call('settings:removePausable', n)) }, 'Remove')));
   const picker = h('div');
   const input = h('input', { type: 'text', placeholder: 'program.exe', spellcheck: false });
   const add = (name) => attempt(() => api.call('settings:addPausable', name), 'Not added');
@@ -214,12 +221,12 @@ function pausable() {
     if (!fresh.length) return picker.append(na('Nothing else to add.'));
     picker.append(h('div.picker', fresh.map((p) => h('button', { onclick: () => add(p.name) }, p.name, h('small', p.path)))));
   };
-  return section('pause', 'pause', 'Programs profiles may pause',
+  return section('pause', 'Programs profiles may pause',
     h('div.stack',
       h('p.muted', { style: 'margin:0' }, 'A profile can only pause programs on this list, and you confirm each one when adding it. Windows, security, driver and anti-cheat processes are always refused, as is anything in the Windows folder or running as a service.'),
       chips.length ? h('div.chips', chips) : na('Nothing yet.'),
       h('div.row', h('div', { style: 'width:240px' }, input),
-        button('Add', () => input.value.trim() && add(input.value.trim()), { icon: 'plus' }),
+        button('Add', () => input.value.trim() && add(input.value.trim())),
         button('Pick from running programs', showRunning, { kind: 'ghost' })),
       picker));
 }
@@ -233,7 +240,7 @@ function tools() {
     h('td', configured || found ? h('code', configured || found) : h('span.pill.bad', 'not found')),
     h('td.num', h('div.row.nowrap', { style: 'justify-content:flex-end' }, button('Browse…', () => pick(kind), { kind: 'small' }),
       configured ? button('Use bundled', () => reset(key), { kind: 'small ghost' }) : null)));
-  return section('tools', 'settings', 'Tools', h('table', h('tbody',
+  return section('tools', 'Tools', h('table', h('tbody',
     row('ffmpeg', s.tools.ffmpegPath, info.clipEnv?.ffmpeg, 'ffmpeg', 'ffmpegPath'),
     row('PresentMon', s.tools.presentMonPath, info.presentMon, 'presentMon', 'presentMonPath'))));
 }
@@ -253,29 +260,29 @@ function backup() {
       await modal((close) => [
         h('h3', 'That file could not be imported'),
         h('p.muted', 'Nothing was changed. Here is what is wrong:'),
-        h('ul.changes', err.message.replace(/^Nothing was imported\.\s*/, '').split(/(?<=\.)\s+(?=[A-Z"P])/).map((line) => h('li.warn', icon('warn', 16), h('div', line)))),
-        h('p.faint.small', 'Use a file made with Export in Hitchhound, or fix the listed fields and try again.'),
+        h('ul.changes', err.message.replace(/^Nothing was imported\.\s*/, '').split(/(?<=\.)\s+(?=[A-Z"P])/).map((line) => h('li.warn', h('div', line)))),
+        h('p.faint.small', 'Use a file made with Export in Framewell, or fix the listed fields and try again.'),
         h('div.actions', button('OK', () => close(), { kind: 'primary' })),
       ]);
     }
   };
-  return section('backup', 'download', 'Backup and move',
+  return section('backup', 'Backup and move',
     h('p.muted', { style: 'margin-top:-6px' }, 'One JSON file with your settings and profiles. Tool paths stay on this PC. Imports are checked first and either fully apply or change nothing.'),
     h('div.row',
-      button('Export…', async () => { const p = await attempt(() => api.call('transfer:export'), 'Export failed'); if (p) toast('Exported', p); }, { icon: 'download' }),
-      button('Import…', doImport, { icon: 'upload' })));
+      button('Export…', async () => { const p = await attempt(() => api.call('transfer:export'), 'Export failed'); if (p) toast('Exported', p); }),
+      button('Import…', doImport)));
 }
 
 function dataAndReset() {
   return h('div.grid-2', { style: 'margin-top:14px' },
-    card(['folder', 'Data and privacy'],
+    card('Data and privacy',
       h('div.row', h('code', shared.info?.dataDir || ''), button('Open', () => api.call('settings:openDataDir'), { kind: 'small ghost' })),
-      h('p.faint.small', 'Hitchhound makes no network connections: no telemetry, no update checks, no accounts.')),
-    card(['undo', 'Reset'],
+      h('p.faint.small', 'Framewell makes no network connections: no telemetry, no update checks, no accounts.')),
+    card('Reset',
       h('p.muted.small', { style: 'margin-top:0' }, 'Back to the defaults for look, layout, hotkeys, naming, capture and frame log. Your clip folder, tool paths, pausable list and profiles are kept.'),
       button('Reset to defaults', async () => {
         if (!(await confirmModal('Reset settings to defaults?', 'Your profiles, clip folder, tool paths and pausable list stay as they are.', { ok: 'Reset', danger: true }))) return;
         const res = await attempt(() => api.call('settings:reset'));
         if (res) { hotkeyState = res.hotkeys; toast('Settings reset'); draw(); }
-      }, { kind: 'danger', icon: 'undo' })));
+      }, { kind: 'danger' })));
 }

@@ -22,6 +22,9 @@ const DEFAULTS = Object.freeze({
   hotkeys: { toggleRecording: 'Control+Alt+F9', saveReplay: 'Control+Alt+F10' },
   pausableProcesses: [],
   watchForGames: true,
+  closeToTray: true,
+  gpuInterface: false,
+  detection: { suggest: true, decisions: {} },
   frameLog: { enabled: true, units: 'fps', windowSeconds: 60 },
   capture: { source: 'desktop', monitor: 0, fps: 60, encoder: 'auto', quality: 'balanced', audioDevice: null },
   replay: { autoStart: false, seconds: 60 },
@@ -32,6 +35,16 @@ const MODIFIERS = new Set(['Control', 'Alt', 'Shift', 'Super']);
 const KEY_RE = /^(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Insert|Delete|Home|End|PageUp|PageDown|Pause|Scrolllock|num[0-9])$/;
 const BARE_OK_RE = /^F(?:1[3-9]|2[0-4])$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
+const MAX_DECISIONS = 1000;
+
+/** Per-executable answers to 'is this a game?', keyed by lower-case full path. */
+function normalizeDecisions(raw) {
+  const out = {};
+  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {}).slice(-MAX_DECISIONS)) {
+    if (typeof k === 'string' && k.length <= 400 && /\.exe$/i.test(k) && (v === 'game' || v === 'not-game')) out[k.toLowerCase()] = v;
+  }
+  return out;
+}
 
 /**
  * Validate an Electron accelerator for a global hotkey. Returns an error string or null.
@@ -103,6 +116,12 @@ function normalizeSettings(raw) {
     hotkeys,
     pausableProcesses: pausable.sort(),
     watchForGames: bool(src.watchForGames, d.watchForGames),
+    closeToTray: bool(src.closeToTray, d.closeToTray),
+    gpuInterface: bool(src.gpuInterface, d.gpuInterface),
+    detection: {
+      suggest: bool(src.detection?.suggest, d.detection.suggest),
+      decisions: normalizeDecisions(src.detection?.decisions),
+    },
     frameLog: {
       enabled: bool(frame.enabled, d.frameLog.enabled),
       units: pick(frame.units, ['fps', 'ms'], d.frameLog.units),
@@ -161,6 +180,7 @@ function updateSettings(current, patch) {
     home: patch.home || current.home,
     hotkeys: { ...current.hotkeys, ...patch.hotkeys },
     frameLog: { ...current.frameLog, ...patch.frameLog },
+    detection: { ...current.detection, ...patch.detection },
     capture: { ...current.capture, ...patch.capture },
     replay: { ...current.replay, ...patch.replay },
     tools: { ...current.tools, ...patch.tools },
@@ -170,7 +190,8 @@ function updateSettings(current, patch) {
 
 /**
  * Defaults, keeping what is tied to this PC or was explicitly approved: the clip folder,
- * tool paths, the pausable list (each name was confirmed once) and the finished setup.
+ * tool paths, the pausable list (each name was confirmed once), game/not-game answers
+ * and the finished setup.
  */
 function resetSettings(current) {
   return normalizeSettings({
@@ -178,6 +199,7 @@ function resetSettings(current) {
     clipFolder: current.clipFolder,
     pausableProcesses: current.pausableProcesses,
     tools: current.tools,
+    detection: { decisions: current.detection.decisions },
   });
 }
 

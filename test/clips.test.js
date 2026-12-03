@@ -69,10 +69,11 @@ test('clip library lists videos only and refuses paths outside the folder', () =
   fs.writeFileSync(path.join(dir, 'a.mp4'), 'x');
   fs.writeFileSync(path.join(dir, 'b.txt'), 'x');
   fs.writeFileSync(path.join(dir, 'c.mkv'), 'xx');
-  assert.deepEqual(listClips(dir).map((c) => c.name).sort(), ['a.mp4', 'c.mkv']);
+  assert.deepEqual(listClips(dir).clips.map((c) => c.name).sort(), ['a.mp4', 'c.mkv']);
+  assert.deepEqual(listClips(dir, 1), { clips: [listClips(dir).clips[0]], total: 2 });
   assert.equal(clipPath(dir, 'a.mp4'), path.join(dir, 'a.mp4'));
   assert.equal(clipPath(dir, '..\\a.mp4'), null);
   assert.equal(clipPath(dir, 'b.txt'), null);
   assert.equal(clipPath(dir, 'missing.mp4'), null);
-  assert.deepEqual(listClips(null), []);
+  assert.deepEqual(listClips(null), { clips: [], total: 0 });
 });

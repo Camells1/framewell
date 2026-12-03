@@ -1,6 +1,6 @@
 'use strict';
 
-// Thin bindings to the few Win32/NT calls Hitchhound needs. Everything here works
+// Thin bindings to the few Win32/NT calls Framewell needs. Everything here works
 // without administrator rights for processes owned by the current user.
 
 const koffi = require('koffi');

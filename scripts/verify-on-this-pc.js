@@ -15,10 +15,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
 const powerplan = require('../src/main/system/powerplan');
+const { ROOT, sleep, children, start, killTree, waitFor, Cdp, launchApp: launch, ffmpegDuration, keepDisplayOn } = require('./harness');
 
-const ROOT = path.join(__dirname, '..');
 const DATA = path.join(ROOT, '.verify-data');
 const BIN = path.join(DATA, 'bin');
 const SCREENS = path.join(DATA, 'screens');
@@ -31,33 +30,13 @@ const WORKER_EXE = 'sf-test-worker.exe';
 const args = process.argv.slice(2);
 const ffplay = args[args.indexOf('--ffplay') + 1];
 const withReplay = args.includes('--replay');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-const children = new Set();
 
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
 }
 
-function start(file, argv, opts = {}) {
-  const child = spawn(file, argv, { stdio: 'ignore', windowsHide: false, ...opts });
-  children.add(child);
-  child.on('exit', () => children.delete(child));
-  return child;
-}
-
-const killTree = (pid) => { try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already gone */ } };
-
-async function waitFor(fn, ms, label) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    const v = await fn().catch(() => null);
-    if (v) return v;
-    await sleep(300);
-  }
-  throw new Error(`Timed out waiting for ${label}`);
-}
 
 const counter = () => Number(fs.readFileSync(COUNTER, 'utf8') || 0);
 async function counting() {
@@ -66,90 +45,11 @@ async function counting() {
   return counter() > a;
 }
 
-class Cdp {
-  static async connect() {
-    const targets = await waitFor(async () => {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-      return list.find((t) => t.type === 'page' && t.url.includes('index.html')) && list;
-    }, 20000, 'the app window');
-    const target = targets.find((t) => t.type === 'page' && t.url.includes('index.html'));
-    const cdp = new Cdp();
-    cdp.ws = new WebSocket(target.webSocketDebuggerUrl);
-    cdp.id = 0;
-    cdp.pending = new Map();
-    cdp.ws.onmessage = (m) => {
-      const msg = JSON.parse(m.data);
-      if (msg.id && cdp.pending.has(msg.id)) {
-        cdp.pending.get(msg.id)(msg);
-        cdp.pending.delete(msg.id);
-      }
-    };
-    await new Promise((r, j) => { cdp.ws.onopen = r; cdp.ws.onerror = j; });
-    await waitFor(() => cdp.eval('typeof window.hitchhound === "object" && !!document.querySelector("nav button.active")'), 15000, 'the UI');
-    return cdp;
-  }
 
-  send(method, params = {}) {
-    const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP ${method} timed out`)); }, 20000);
-      this.pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
-    });
-  }
-
-  async eval(expression) {
-    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description || 'evaluation failed');
-    return res.result?.result?.value;
-  }
-
-  call(channel, ...a) {
-    return this.eval(`window.hitchhound.call(${JSON.stringify(channel)}, ...${JSON.stringify(a)})`);
-  }
-
-  async screenshot(view, name) {
-    await this.eval(`document.querySelector('nav button[data-view="${view}"]').click()`);
-    await sleep(2500);
-    const res = await this.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(SCREENS, `${name}.png`), Buffer.from(res.result.data, 'base64'));
-  }
-
-  async shot(name) {
-    await sleep(700);
-    const res = await this.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(SCREENS, `${name}.png`), Buffer.from(res.result.data, 'base64'));
-  }
-
-  /** A real key press through Chromium's input pipeline (modifiers: 2 = Ctrl, 8 = Shift). */
-  async key(key, code, modifiers = 0) {
-    for (const type of ['keyDown', 'keyUp']) await this.send('Input.dispatchKeyEvent', { type, key, code, modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
-    await sleep(500);
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
-function launchApp() {
-  const electron = require('electron');
-  return start(electron, ['.', `--data-dir=${DATA}`, `--remote-debugging-port=${PORT}`], { cwd: ROOT });
-}
-
+const launchApp = () => launch(DATA, PORT);
 const launchGame = () => start(path.join(BIN, GAME_EXE), ['-hide_banner', '-loglevel', 'quiet', '-an', '-x', '640', '-y', '360',
-  '-window_title', 'Hitchhound Fake Game', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=60']);
+  '-window_title', 'Framewell Fake Game', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=60']);
 
-function ffmpegDuration(file) {
-  const ffmpeg = require('ffmpeg-static');
-  try {
-    execFileSync(ffmpeg, ['-hide_banner', '-i', file], { stdio: 'pipe' });
-  } catch (err) {
-    const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(String(err.stderr));
-    if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
-  }
-  return null;
-}
 
 const activePage = (cdp) => cdp.eval('document.querySelector("nav button.active")?.dataset.view');
 
@@ -194,16 +94,6 @@ async function customisation(cdp) {
     && after.clipFolder === before.clipFolder && after.pausableProcesses.join() === before.pausableProcesses.join());
 }
 
-// With the monitor asleep, Windows composes nothing: no presents for PresentMon and no
-// new frames for desktop capture. Keep the display on for the duration of the run.
-function keepDisplayOn() {
-  const koffi = require('koffi');
-  const setState = koffi.load('kernel32.dll').func('__stdcall', 'SetThreadExecutionState', 'uint32_t', ['uint32_t']);
-  const ES_CONTINUOUS = 0x80000000;
-  const ES_SYSTEM_REQUIRED = 0x1;
-  const ES_DISPLAY_REQUIRED = 0x2;
-  setState((ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) >>> 0);
-}
 
 async function main() {
   if (!ffplay || !fs.existsSync(ffplay)) throw new Error('Pass --ffplay <path to ffplay.exe> (used as a stand-in game).');
@@ -231,7 +121,7 @@ async function main() {
 
   try {
     let app = launchApp();
-    let cdp = await Cdp.connect();
+    let cdp = await Cdp.connect(PORT, SCREENS);
     await sleep(6000);
     check('first-run setup shows on a fresh install', await cdp.eval('!!document.querySelector(".modal .steps")'));
     await cdp.shot('0-first-run');
@@ -276,7 +166,7 @@ async function main() {
     await sleep(3000);
     const windowClip = await cdp.call('clips:toggleRecording');
     const wd = ffmpegDuration(windowClip);
-    check('game-window clip recorded', /Window "Hitchhound Fake Game"/.test(windowStatus.recording?.source) && wd > 2, `${windowStatus.recording?.source}, ${wd}s`);
+    check('game-window clip recorded', /Window "Framewell Fake Game"/.test(windowStatus.recording?.source) && wd > 2, `${windowStatus.recording?.source}, ${wd}s`);
     await cdp.call('settings:update', { capture: { source: 'desktop' } });
 
     // 4. Game exits: everything reverts, frame log saved.
@@ -308,7 +198,7 @@ async function main() {
     killTree(game.pid);
     await sleep(1000);
     app = launchApp();
-    cdp = await Cdp.connect();
+    cdp = await Cdp.connect(PORT, SCREENS);
     await waitFor(() => Promise.resolve(!fs.existsSync(path.join(DATA, 'pending-snapshot.json'))), 15000, 'crash recovery');
     check('crash recovery restored the power plan', (await powerplan.getActivePlan()).guid === original.guid);
     check('crash recovery resumed the background program', await counting());
@@ -335,7 +225,18 @@ async function main() {
     await cdp.screenshot('profiles', '5-profiles');
     await cdp.screenshot('activity', '6-activity');
     await cdp.screenshot('settings', '7-settings');
+
+    // Closing the window only hides Framewell in the tray; the profile stays active.
     await cdp.eval('window.close()').catch(() => {});
+    cdp.close();
+    await sleep(3000);
+    check('closing the window keeps Framewell and the active profile running',
+      app.exitCode === null && fs.existsSync(path.join(DATA, 'pending-snapshot.json')) && (await powerplan.getActivePlan()).guid === target.guid);
+    launchApp();
+    cdp = await Cdp.connect(PORT, SCREENS);
+    check('starting Framewell again reopens the existing window', Boolean((await cdp.call('session:status')).active));
+
+    await cdp.call('app:quit').catch(() => {});
     cdp.close();
     await waitFor(() => Promise.resolve(app.exitCode !== null), 20000, 'the app to exit');
     check('closing the app restored the power plan', (await powerplan.getActivePlan()).guid === original.guid);

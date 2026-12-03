@@ -1,6 +1,6 @@
 'use strict';
 
-// Append-only record of every system change Hitchhound makes (and every revert),
+// Append-only record of every system change Framewell makes (and every revert),
 // one JSON object per line. Shown on the Activity page.
 
 const fs = require('node:fs');
@@ -32,10 +32,21 @@ class ChangeLog {
     }
   }
 
-  recent(limit = 200) {
+  /** The newest entries, reading only the tail of the file. */
+  recent(limit = 200, tailBytes = 128 * 1024) {
     let text = '';
     try {
-      text = fs.readFileSync(this.file, 'utf8');
+      const fd = fs.openSync(this.file, 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const start = Math.max(0, size - tailBytes);
+        const buf = Buffer.alloc(size - start);
+        fs.readSync(fd, buf, 0, buf.length, start);
+        text = buf.toString('utf8');
+        if (start > 0) text = text.slice(text.indexOf('\n') + 1);
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }

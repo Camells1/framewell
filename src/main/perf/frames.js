@@ -4,6 +4,8 @@
 // Games often have more than one swap chain (launcher, overlay, the real 3D view);
 // statistics use the swap chain with the most frames.
 
+const { FrameSeries } = require('./series');
+
 const FRAME_COLUMNS = ['MsBetweenPresents', 'FrameTime'];
 
 class FrameCollector {
@@ -41,17 +43,17 @@ class FrameCollector {
     const key = `${cells[this.pidCol]}:${cells[this.chainCol]}`;
     let chain = this.chains.get(key);
     if (!chain) {
-      chain = { app: cells[this.appCol], pid: Number(cells[this.pidCol]), frames: [] };
+      chain = { app: cells[this.appCol], pid: Number(cells[this.pidCol]), series: new FrameSeries() };
       this.chains.set(key, chain);
     }
-    chain.frames.push(ms);
+    chain.series.add(ms);
     this.lines++;
   }
 
-  /** The busiest swap chain: { app, pid, frames } or null. */
+  /** The busiest swap chain: { app, pid, series } or null. */
   primary() {
     let best = null;
-    for (const c of this.chains.values()) if (!best || c.frames.length > best.frames.length) best = c;
+    for (const c of this.chains.values()) if (!best || c.series.count > best.series.count) best = c;
     return best;
   }
 }

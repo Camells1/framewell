@@ -1,6 +1,6 @@
-# Contributing to Hitchhound
+# Contributing to Framewell
 
-Thanks for helping. Hitchhound changes real settings on people's PCs, so the bar for
+Thanks for helping. Framewell changes real settings on people's PCs, so the bar for
 safety is higher than for most hobby tools. Please read the safety rules below before
 opening a pull request.
 
@@ -29,14 +29,18 @@ src/main/          Electron main process
   settings.js      the settings schema, validation and reset
   profiles.js      profile validation and game matching
   templates.js     starter profiles and the "what will change" preview
+  detect.js        game-detection scoring (pure)
+  scanner.js       runs detection against the live system; background suggestions
   transfer.js      export / import
-  perf/            PresentMon runner, CSV parser, statistics, saved sessions
+  perf/            PresentMon runner, CSV parser, constant-memory statistics, saved sessions
   clips/           ffmpeg discovery, capture, replay ring, clip list
-  system/          Win32 bindings (Koffi), power plans, hardware, Steam library
+  system/          Win32 bindings (Koffi), windows and loaded DLLs, power plans, hardware,
+                   launcher libraries (Steam, Epic, GOG, Battle.net, Xbox)
 src/preload/       the only bridge between UI and main process
 src/renderer/      the UI: plain ES modules, no framework, no build step
 test/              node:test unit tests
-scripts/           fetch-presentmon, verify-on-this-pc, make-icon
+scripts/           fetch-presentmon, verify-on-this-pc, measure-memory, detect-samples,
+                   make-icon, harness (shared by the on-PC scripts)
 ```
 
 Pure logic (validation, statistics, parsing, the snapshot state machine) takes its
@@ -63,7 +67,13 @@ system access as parameters so it can be tested with fakes; see `test/helpers.js
 - Small modules with one job. Comments explain why, not what.
 - The UI builds DOM with `h()` and `textContent`; never use `innerHTML`.
 - Colours, type and spacing come from the CSS variables at the top of `styles.css`, in
-  both themes. Icons come from `icons.js` so they stay one family.
+  both themes. The interface uses no icons: labels, type, spacing and colour carry the
+  hierarchy. The "F." mark in `logo.js` is the only graphic.
+- Keep memory flat: no unbounded arrays of per-frame data (use `perf/series.js`), cap
+  lists read from disk, and stop timers while the window is hidden. Check with
+  `npm run measure -- --ffplay <path>` before and after a change.
+- Detection only suggests. Never apply anything to a program the user has not saved a
+  profile for.
 - If a feature cannot be verified on real hardware, mark it untested in the README
   support matrix instead of claiming support.
 

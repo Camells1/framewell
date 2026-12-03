@@ -1,4 +1,4 @@
-import { api, h, card, na, bytes, attempt, clear, clock, icon, button, empty, ago, rate } from '../ui.js';
+import { api, h, card, na, bytes, attempt, clear, clock, button, empty, ago, rate } from '../ui.js';
 import { shared, navigate } from '../state.js';
 import { drawFrameGraph } from '../graph.js';
 
@@ -15,7 +15,7 @@ export async function render(root) {
   slots = {};
   const visible = s.home.panels.filter((p) => p.visible);
   if (!visible.length) {
-    grid.append(h('div.card.span-2', empty('home', 'The home screen is empty', 'Every panel is hidden. Turn some back on in Settings under Home layout.',
+    grid.append(h('div.card.span-2', empty('The home screen is empty', 'Every panel is hidden. Turn some back on in Settings under Home layout.',
       button('Open Settings', () => navigate('settings'), { kind: 'primary' }))));
     return;
   }
@@ -72,23 +72,22 @@ function renderNow(s) {
     for (const p of a.paused) items.push(['pause', `Paused ${p}`, 'resumes when the game closes']);
     for (const x of a.skipped) items.push(['warn', `${x.name} left running`, x.reason]);
     if (!items.length) items.push(['frames', 'Logging frame times only', null]);
-    fill('now', card(['bolt', 'Now playing'],
+    fill('now', card('Now playing',
       h('div.row.spread', h('div', h('div.hero-gpu', { style: 'font-size:28px' }, a.profileName), h('div.muted.num', `active ${clock(a.startedAt)}`)),
-        button('Revert now', () => attempt(() => api.call('session:revert'), 'Revert failed'), { icon: 'undo' })),
-      h('ul.changes', { style: 'margin-top:12px' }, items.map(([ic, t, d]) => h('li', { class: ic === 'warn' ? 'warn' : '' }, icon(ic, 16), h('div', t, d ? h('div.detail', d) : null))))));
+        button('Revert now', () => attempt(() => api.call('session:revert'), 'Revert failed'))),
+      h('ul.changes', { style: 'margin-top:12px' }, items.map(([ic, t, d]) => h('li', { class: ic === 'warn' ? 'warn' : '' }, h('div', t, d ? h('div.detail', d) : null))))));
     return;
   }
   const watching = shared.settings.watchForGames;
-  fill('now', card(['eye', 'Now'],
+  fill('now', card('Now',
     h('div.watch',
-      h('div.radar', icon(watching ? 'eye' : 'pause', 20)),
       h('div.grow',
-        h('div', { style: 'font:600 18px var(--display)' }, s?.pendingSnapshot ? 'Changes still applied' : watching ? 'On the scent' : 'Not watching'),
+        h('div.watch-title', s?.pendingSnapshot ? 'Changes still applied' : watching ? 'Watching' : 'Not watching'),
         h('div.muted.small', s?.pendingSnapshot
           ? 'An earlier session did not finish. Use "Restore now" at the top.'
           : watching ? 'Start a game that has a profile and it applies on its own.' : 'Watching for games is off in Settings.'))),
-    h('div.row', { style: 'margin-top:14px' }, button('Profiles', () => navigate('profiles'), { icon: 'profiles', kind: 'small' }),
-      button('New profile', () => navigate('profiles', 'new'), { icon: 'plus', kind: 'small' }))));
+    h('div.row', { style: 'margin-top:14px' }, button('Profiles', () => navigate('profiles'), { kind: 'small' }),
+      button('New profile', () => navigate('profiles', 'new'), { kind: 'small' }))));
 }
 
 // ---------- Rig ----------
@@ -98,11 +97,11 @@ function shortGpu(name) {
 }
 
 function rigPanel(hw, plans) {
-  if (!hw) return h('div.card', empty('chip', 'Hardware not available', 'Windows did not answer the hardware query. Try again, or check that WMI is working.', button('Try again', () => navigate('home'))));
+  if (!hw) return h('div.card', empty('Hardware not available', 'Windows did not answer the hardware query. Try again, or check that WMI is working.', button('Try again', () => navigate('home'))));
   const gpu = hw.gpus.find((g) => g.active) || hw.gpus[0];
   const cpu = hw.cpus[0];
   const plan = plans.find((p) => p.active);
-  const spec = (ic, value, label) => h('div.spec', icon(ic, 16), h('b', value ?? '–'), h('span', label));
+  const spec = (_kind, value, label) => h('div.spec', h('b', value ?? '–'), h('span', label));
   return h('div.card.hero',
     h('div.eyebrow', gpu ? `${gpu.vendor} graphics` : 'Graphics'),
     h('div.hero-gpu', gpu ? shortGpu(gpu.model) : 'No GPU reported'),
@@ -120,15 +119,17 @@ function rigPanel(hw, plans) {
 function startTelemetry() {
   if (!slots.telemetry) return;
   if (!hw?.telemetrySource) {
-    fill('telemetry', card(['performance', 'Live GPU'], h('p.muted', 'Live load and temperature need a vendor tool. nvidia-smi was not found, so this is not available for this GPU.'),
-      h('p.faint.small', 'Hitchhound shows nothing rather than guessing.')));
+    fill('telemetry', card('Live GPU', h('p.muted', 'Live load and temperature need a vendor tool. nvidia-smi was not found, so this is not available for this GPU.'),
+      h('p.faint.small', 'Framewell shows nothing rather than guessing.')));
     return;
   }
   const body = h('div');
-  fill('telemetry', card(['performance', 'Live GPU · nvidia-smi'], body));
+  fill('telemetry', card('Live GPU · nvidia-smi', body));
   const meter = (label, pct, text, hot) => h('div.meter', h('span.muted', label),
     h('div.bar', h('i', { class: hot ? 'hot' : '', style: `width:${Math.max(0, Math.min(100, pct ?? 0))}%` })), h('span.val', text ?? '–'));
+  // Polling stops while the window is minimised or hidden.
   const poll = async () => {
+    if (document.hidden) return;
     const list = await api.call('hardware:telemetry').catch(() => null);
     if (!body.isConnected) return;
     const g = list?.[0];
@@ -152,7 +153,7 @@ async function lastSession() {
   const list = await api.call('perf:list').catch(() => []);
   if (!slots.lastSession) return;
   if (!list.length) {
-    fill('lastSession', card(['frames', 'Last session'], empty('frames', 'No sessions yet',
+    fill('lastSession', card('Last session', empty('No sessions yet',
       'Play a game that has a profile and its frame times land here: average FPS, 1% lows and the hitches in between.')));
     return;
   }
@@ -161,7 +162,7 @@ async function lastSession() {
   const avg = rate(s.stats.avgFps, units);
   const low = rate(s.stats.low1Fps, units);
   const canvas = h('canvas.graph', { style: 'height:120px;margin-top:14px' });
-  fill('lastSession', card(['frames', 'Last session'],
+  fill('lastSession', card('Last session',
     h('div.row.spread', h('div', h('div', { style: 'font:600 18px var(--display)' }, s.gameName), h('div.faint.small', ago(s.endedAt))),
       button('Details', () => navigate('performance', s.id), { kind: 'small ghost' })),
     h('div.bignums', { style: 'margin-top:12px' },
@@ -176,20 +177,19 @@ async function lastSession() {
 
 async function recentClips() {
   if (!slots.clips) return;
-  const list = await api.call('clips:list').catch(() => []);
+  const list = (await api.call('clips:list', 4).catch(() => null))?.clips || [];
   if (!slots.clips) return;
   if (!shared.settings.clipFolder) {
-    fill('clips', card(['clips', 'Recent clips'], empty('folder', 'No clip folder yet', 'Choose where recordings go, then press your record hotkey in any game.',
+    fill('clips', card('Recent clips', empty('No clip folder yet', 'Choose where recordings go, then press your record hotkey in any game.',
       button('Choose folder', () => navigate('settings'), { kind: 'primary small' }))));
     return;
   }
   if (!list.length) {
-    fill('clips', card(['clips', 'Recent clips'], empty('rec', 'No clips yet', `Press ${shared.settings.hotkeys.toggleRecording?.replace(/\+/g, ' + ') || 'the record button'} to start recording.`)));
+    fill('clips', card('Recent clips', empty('No clips yet', `Press ${shared.settings.hotkeys.toggleRecording?.replace(/\+/g, ' + ') || 'the record button'} to start recording.`)));
     return;
   }
-  fill('clips', card(['clips', 'Recent clips'],
+  fill('clips', card('Recent clips',
     h('div.stack-sm', list.slice(0, 4).map((c) => h('div.row.nowrap',
-      h('span', { style: 'color:var(--accent-text)' }, icon('play', 16)),
       h('div.grow', h('div.truncate', c.name), h('div.faint.small', `${ago(c.modified)} · ${bytes(c.bytes)}`)),
       button('Play', () => attempt(() => api.call('clips:play', c.name), 'Could not play'), { kind: 'small ghost' })))),
     h('div', { style: 'margin-top:12px' }, button('All clips', () => navigate('clips'), { kind: 'small' }))));
@@ -200,8 +200,8 @@ async function recentClips() {
 function toolsPanel() {
   const info = shared.info;
   const env = info.clipEnv;
-  const item = (ok, label, okText, badText) => h('div.spec', icon(ok ? 'check' : 'warn', 16), h('b', label), h('span', ok ? okText : badText));
-  return card(['settings', 'Tools'], h('div.hero-specs', { style: 'margin-top:0' },
+  const item = (ok, label, okText, badText) => h('div.spec', { class: ok ? '' : 'off' }, h('b', label), h('span', ok ? okText : badText));
+  return card('Tools', h('div.hero-specs', { style: 'margin-top:0' },
     item(Boolean(info.presentMon), 'PresentMon', 'frame times on', 'not found: frame logs off'),
     item(Boolean(env.ffmpeg), 'ffmpeg', env.encoders[0] ? `encoder ${env.encoders[0]}` : 'found', 'not found: clips off'),
     item(env.ddagrab, 'Desktop capture', 'Desktop Duplication', env.ffmpeg ? 'GDI fallback' : 'off')));

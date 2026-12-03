@@ -106,7 +106,7 @@ function buildCaptureArgs(opts) {
   if (audioDevice) args.push('-c:a', 'aac', '-b:a', '160k');
 
   if (output.kind === 'file') {
-    // Fragmented MP4: still playable if Hitchhound or the PC dies mid-recording.
+    // Fragmented MP4: still playable if Framewell or the PC dies mid-recording.
     args.push('-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', output.path);
   } else {
     args.push('-force_key_frames', `expr:gte(t,n_forced*${output.segmentSeconds})`,

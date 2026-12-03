@@ -1,7 +1,7 @@
 'use strict';
 
-// One frame-time log per game session: PresentMon's raw CSV plus a small JSON
-// summary (stats and graph points) next to it.
+// One frame-time log per game session: PresentMon's raw CSV, a small JSON summary and
+// a separate graph file next to it. Memory use is constant per session (see series.js).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,15 +9,6 @@ const { PresentMonCapture } = require('./presentmon');
 const { frameStats, graphPoints } = require('./stats');
 const { uniqueName } = require('../names');
 const { readJson, writeJson } = require('../store');
-
-
-/** The frames covering the last `seconds` of play. */
-function lastSeconds(frames, seconds) {
-  let ms = 0;
-  let i = frames.length;
-  while (i > 0 && ms < seconds * 1000) ms += frames[--i];
-  return frames.slice(i);
-}
 
 class PerfLog {
   /** dir: sessions folder; locate(): PresentMon path or null. */
@@ -71,11 +62,11 @@ class PerfLog {
   /** Current stats for the UI while a capture runs. */
   live() {
     const primary = this.capture?.collector.primary();
-    const recent = lastSeconds(primary?.frames || [], this.windowSeconds());
+    const recent = primary ? primary.series.recent(this.windowSeconds()) : [];
     return {
       ...this.state,
       app: primary?.app || null,
-      totalFrames: primary?.frames.length || 0,
+      totalFrames: primary?.series.count || 0,
       recentStats: frameStats(recent),
       points: graphPoints(recent, 300),
     };
@@ -103,33 +94,35 @@ class PerfLog {
       startedAt,
       endedAt: new Date().toISOString(),
       csv: path.basename(csvPath),
-      stats: frameStats(primary.frames),
-      points: graphPoints(primary.frames, 800),
+      stats: primary.series.stats(),
     };
     writeJson(csvPath.replace(/\.csv$/, '.json'), summary);
+    writeJson(csvPath.replace(/\.csv$/, '.graph.json'), primary.series.points(800));
     this.log.write({ action: 'perf.saved', detail: `Frame log saved: ${summary.csv} (${summary.stats.frames} frames, avg ${summary.stats.avgFps} FPS)` });
     this.state = { status: 'idle' };
     this.emit();
     return summary;
   }
 
-  list() {
+  /** Newest first, at most `limit` summaries. Graph points live in separate files. */
+  list(limit = 200) {
     let files = [];
     try {
-      files = fs.readdirSync(this.dir).filter((f) => f.endsWith('.json'));
+      files = fs.readdirSync(this.dir).filter((f) => f.endsWith('.json') && !f.endsWith('.graph.json'));
     } catch {
       return [];
     }
     return files
       .map((f) => readJson(path.join(this.dir, f), null))
       .filter(Boolean)
-      .map(({ points, ...rest }) => rest)
-      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+      .slice(0, limit);
   }
 
   get(id) {
     if (!/^[\w.-]+$/.test(id)) return null;
-    return readJson(path.join(this.dir, `${id}.json`), null);
+    const summary = readJson(path.join(this.dir, `${id}.json`), null);
+    return summary && { ...summary, points: readJson(path.join(this.dir, `${id}.graph.json`), []) };
   }
 
   csvPath(id) {
@@ -139,6 +132,7 @@ class PerfLog {
   remove(id) {
     if (!/^[\w.-]+$/.test(id)) return;
     fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
+    fs.rmSync(path.join(this.dir, `${id}.graph.json`), { force: true });
     fs.rmSync(path.join(this.dir, `${id}.csv`), { force: true });
   }
 }

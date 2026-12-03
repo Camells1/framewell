@@ -1,4 +1,4 @@
-import { api, h, card, na, attempt, clear, toast, icon, button, empty, pageHead, modal, segmented } from '../ui.js';
+import { api, h, card, na, attempt, clear, toast, button, empty, pageHead, modal, segmented } from '../ui.js';
 import { shared, navigate } from '../state.js';
 
 let root = null;
@@ -7,6 +7,7 @@ export async function render(el, arg) {
   root = el;
   delete root.dataset.mode;
   if (arg === 'new') return chooseTemplate();
+  if (arg === 'detect') return renderDetect();
   if (typeof arg === 'string') return renderEditor(arg);
   return renderList();
 }
@@ -34,34 +35,38 @@ async function renderList() {
   const planName = (guid) => plans.find((p) => p.guid === guid)?.name || 'missing plan';
   root.append(pageHead(`Profiles · ${profiles.length}`, 'Game profiles',
     'A profile applies when its game starts and is undone when it closes. When several games run, the higher one wins.',
-    button('New profile', () => chooseTemplate(), { kind: 'primary', icon: 'plus' })));
+    button('Find games', () => renderDetect(), { kind: 'ghost' }),
+    button('New profile', () => chooseTemplate(), { kind: 'primary' })));
+  root.append(dropZone());
 
   if (!profiles.length) {
-    root.append(h('div.card', empty('profiles', 'No profiles yet', 'Start from a template, pick the game, and see exactly what will change before you save.',
-      button('Create your first profile', () => chooseTemplate(), { kind: 'primary', icon: 'plus' }))));
+    root.append(h('div.card', { style: 'margin-top:14px' }, empty('No profiles yet', 'Start from a template, let Framewell find your installed and running games, or drop a game .exe above.',
+      button('Find games', () => renderDetect()),
+      button('Create a profile', () => chooseTemplate(), { kind: 'primary' }))));
     return;
   }
+  root.append(h('div', { style: 'height:14px' }));
   const activeId = shared.session?.active?.profileId;
   profiles.forEach((p, i) => {
     const tags = [
-      h('span.tag', icon('plan', 13), p.powerPlan ? planName(p.powerPlan) : 'plan unchanged'),
-      h('span.tag', icon('pause', 13), p.pauseProcesses.length ? `pauses ${p.pauseProcesses.length}` : 'pauses nothing'),
-      h('span.tag', icon('frames', 13), p.recordFrames ? 'frame log' : 'no frame log'),
+      h('span.tag', p.powerPlan ? planName(p.powerPlan) : 'plan unchanged'),
+      h('span.tag', p.pauseProcesses.length ? `pauses ${p.pauseProcesses.length}` : 'pauses nothing'),
+      h('span.tag', p.recordFrames ? 'frame log' : 'no frame log'),
     ];
     root.append(h('div.profile', { class: p.id === activeId ? 'active' : '' },
       h('div.avatar', (p.name || '?').trim()[0].toUpperCase()),
       h('div.grow',
-        h('div.row', h('span.title', p.name), p.id === activeId ? h('span.pill.good', h('span.dot.live'), 'active') : null),
+        h('div.row', h('span.title', p.name), p.id === activeId ? h('span.state.good', 'Active') : null),
         h('div.muted.small.truncate', targetLabel(p.target)),
         h('div.tags', tags),
         p.notes ? h('div.faint.small.truncate', { style: 'margin-top:4px' }, p.notes) : null),
       h('div.row.nowrap',
-        button('', () => move(p.id, -1), { kind: 'ghost icon-only', icon: 'up', title: 'Move up (higher priority)', disabled: i === 0 }),
-        button('', () => move(p.id, 1), { kind: 'ghost icon-only', icon: 'down', title: 'Move down', disabled: i === profiles.length - 1 }),
-        !shared.session?.active ? button('Apply now', () => applyNow(p), { kind: 'small', icon: 'bolt' }) : null,
+        button('Up', () => move(p.id, -1), { kind: 'ghost small', title: 'Move up (higher priority)', disabled: i === 0 }),
+        button('Down', () => move(p.id, 1), { kind: 'ghost small', title: 'Move down', disabled: i === profiles.length - 1 }),
+        !shared.session?.active ? button('Apply now', () => applyNow(p), { kind: 'small' }) : null,
         button('Edit', () => renderEditor(p.id), { kind: 'small' }),
-        button('', () => duplicate(p), { kind: 'ghost icon-only', icon: 'copy', title: 'Duplicate' }),
-        button('', () => remove(p), { kind: 'ghost icon-only danger', icon: 'trash', title: 'Delete' }))));
+        button('Duplicate', () => duplicate(p), { kind: 'ghost small', title: 'Duplicate' }),
+        button('Delete', () => remove(p), { kind: 'ghost small danger', title: 'Delete' }))));
   });
 }
 
@@ -80,14 +85,13 @@ async function remove(p) {
   const ok = await modal((close) => [
     h('h3', `Delete ${p.name}?`),
     h('p.muted', 'The profile is removed. Frame logs and clips from it stay where they are.'),
-    h('div.actions', button('Cancel', () => close(false), { kind: 'ghost' }), button('Delete profile', () => close(true), { kind: 'danger', icon: 'trash' })),
+    h('div.actions', button('Cancel', () => close(false), { kind: 'ghost' }), button('Delete profile', () => close(true), { kind: 'danger' })),
   ]);
   if (ok && (await attempt(() => api.call('profiles:delete', p.id), 'Could not delete')) !== undefined) renderList();
 }
 
 function changeList(items) {
   return h('ul.changes', items.map((it) => h('li', { class: it.warn ? 'warn' : '' },
-    icon(it.warn ? 'warn' : { plan: 'plan', pause: 'pause', frames: 'frames', none: 'check' }[it.kind], 16),
     h('div', it.text, it.detail ? h('div.detail', it.detail) : null))));
 }
 
@@ -98,7 +102,7 @@ async function applyNow(p) {
     h('h3', `Apply ${p.name} now?`),
     h('p.muted', 'Its game is running, so this is what changes right away:'),
     changeList(items),
-    h('div.actions', button('Cancel', () => close(false), { kind: 'ghost' }), button('Apply', () => close(true), { kind: 'primary', icon: 'bolt' })),
+    h('div.actions', button('Cancel', () => close(false), { kind: 'ghost' }), button('Apply', () => close(true), { kind: 'primary' })),
   ]);
   if (ok) attempt(() => api.call('session:apply', p.id), 'Could not apply');
 }
@@ -139,9 +143,9 @@ async function renderEditor(id, template) {
   const picker = h('div');
   const showTarget = () => {
     clear(targetText).append(draft.target
-      ? h('div.row.nowrap', h('div.avatar', icon(draft.target.type === 'steam' ? 'play' : 'chip', 20)),
+      ? h('div.row.nowrap', h('div.avatar', (draft.target.appName || draft.target.exeName || '?')[0].toUpperCase()),
         h('div.grow', h('div', targetLabel(draft.target)), h('div.faint.small.truncate', draft.target.exePath || draft.target.installDir || '')))
-      : h('div.notice', icon('warn', 18), h('div.grow', 'Choose the game this profile belongs to.')));
+      : h('div.notice', h('div.grow', 'Choose the game this profile belongs to.')));
   };
   const setTarget = (target, suggestedName) => {
     draft.target = target;
@@ -220,23 +224,89 @@ async function renderEditor(id, template) {
 
   root.append(h('div.editor',
     h('div.stack',
-      card(['play', 'Game'], h('div.stack',
+      card('Game', h('div.stack',
         h('label.field', h('span', 'Profile name'), name),
         targetText,
         h('div.row',
-          button('Running game', fromRunning, { icon: 'eye' }),
-          button('Browse for .exe', fromFile, { icon: 'folder' }),
-          button('Steam library', fromSteam, { icon: 'play' })),
+          button('Running game', fromRunning),
+          button('Browse for .exe', fromFile),
+          button('Steam library', fromSteam)),
         picker)),
-      card(['plan', 'Power plan'], plan, h('p.faint.small', { style: 'margin:10px 0 0' }, 'Switching plans does not need administrator rights.')),
-      card(['pause', 'Pause while playing'], settings.pausableProcesses.length
+      card('Power plan', plan, h('p.faint.small', { style: 'margin:10px 0 0' }, 'Switching plans does not need administrator rights.')),
+      card('Pause while playing', settings.pausableProcesses.length
         ? h('div.stack', h('div.grid', pauseBoxes), h('p.faint.small', 'Only programs on your pausable list in Settings can be chosen. System, security and anti-cheat processes are always refused.'))
         : h('div.row', na('Your pausable list is empty.'), button('Add programs in Settings', () => navigate('settings'), { kind: 'small' })),
-      stale.length ? h('div.notice', { style: 'margin-top:12px' }, icon('warn', 18), h('div.grow', `No longer on the pausable list, so not paused: ${stale.join(', ')}`)) : null),
-      card(['frames', 'Frame times'], recordHost),
-      card(['activity', 'Notes'], notes),
-      h('div.row', button(existing ? 'Save changes' : 'Save profile', save, { kind: 'primary big', icon: 'check' }), button('Cancel', () => renderList(), { kind: 'ghost' }))),
-    h('div.preview', card(['eye', 'When the game starts'], previewBody))));
+      stale.length ? h('div.notice', { style: 'margin-top:12px' }, h('div.grow', `No longer on the pausable list, so not paused: ${stale.join(', ')}`)) : null),
+      card('Frame times', recordHost),
+      card('Notes', notes),
+      h('div.row', button(existing ? 'Save changes' : 'Save profile', save, { kind: 'primary big' }), button('Cancel', () => renderList(), { kind: 'ghost' }))),
+    h('div.preview', card('When the game starts', previewBody))));
   refresh();
   if (!existing) name.focus();
+}
+
+// ---------- Adding games: drag and drop, and detection ----------
+
+function exeTarget(exePath) {
+  const base = exePath.split(/[\\/]/).pop();
+  return { target: { type: 'exe', exeName: base.toLowerCase(), exePath }, name: base.replace(/\.exe$/i, '') };
+}
+
+function dropZone() {
+  const zone = h('div.dropzone', h('strong', 'Drop a game .exe here'), h('div.small', 'or use Find games / New profile. Any program can be added by hand.'));
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    const file = e.dataTransfer.files[0];
+    const full = file && api.pathForFile(file);
+    if (!full || !/\.exe$/i.test(full)) return toast('Not a program', 'Drop the game\'s .exe file (for a shortcut, open its file location first).', { bad: true });
+    renderEditor(null, exeTarget(full));
+  });
+  return zone;
+}
+
+const VERDICT = { likely: 'Likely a game', possible: 'Possibly a game', unlikely: 'Probably not a game' };
+
+async function decide(r, decision) {
+  await attempt(() => api.call('detect:decide', r.exePath, decision), 'Not saved');
+}
+
+async function renderDetect() {
+  root.dataset.mode = 'detect';
+  clear(root);
+  root.append(pageHead('Profiles', 'Find games',
+    'Framewell reads your launchers\' install records and looks at programs with a window open now. It only suggests; nothing is changed until you save a profile.',
+    button('Back to profiles', () => renderList(), { kind: 'ghost' })));
+  const body = h('div', card(null, h('p.muted', 'Scanning libraries and running programs… (reading GPU load takes a few seconds)')));
+  root.append(body);
+  const res = await attempt(() => api.call('detect:scan'), 'Scan failed');
+  if (!res || root?.dataset.mode !== 'detect') return;
+  clear(body);
+
+  const running = res.running.filter((r) => r.verdict !== 'unlikely' || r.decision === 'game');
+  const quiet = res.running.length - running.length;
+  body.append(card(`Running now · ${res.running.length} windowed programs`,
+    running.length ? h('table', h('tbody', running.map((r) => h('tr',
+      h('td', h('div.confidence', { class: r.verdict }, `${r.score}%`)),
+      h('td', h('div', { style: 'font-weight:600' }, r.title), h('div.faint.small', `${VERDICT[r.verdict]} · ${r.reasons.join(', ')}`), h('div.faint.small.mono.truncate', { style: 'max-width:520px' }, r.exePath)),
+      h('td.num', h('div.row.nowrap', { style: 'justify-content:flex-end' },
+        r.hasProfile ? h('span.state.good', 'Has a profile') : null,
+        r.decision === 'not-game' ? [h('span.state', 'Marked not a game'), button('Undo', () => decide(r, null).then(renderDetect), { kind: 'small ghost' })] : null,
+        !r.hasProfile && r.decision !== 'not-game' ? [
+          button('Make profile', async () => { await decide(r, 'game'); renderEditor(null, exeTarget(r.exePath)); }, { kind: 'small primary' }),
+          button('Not a game', () => decide(r, 'not-game').then(renderDetect), { kind: 'small ghost' })] : null))))))
+      : h('p.muted', 'No running program looks like a game right now. Start the game and scan again, or add its .exe by hand.'),
+    quiet ? h('p.faint.small', `${quiet} other windowed programs (browsers, launchers, tools) scored too low to list.`) : null));
+
+  const lib = res.library;
+  const stores = Object.entries(lib.found).map(([store, n]) => `${store} ${n}`).join(' · ');
+  body.append(h('div', { style: 'height:14px' }), card(`Installed · ${lib.games.length} games`,
+    h('p.faint.small', { style: 'margin-top:-6px' }, `Found per launcher: ${stores}. A launcher that is not installed, or keeps its list somewhere unreadable, shows 0.`),
+    lib.games.length ? h('div.picker', lib.games.map((g) => h('button', {
+      onclick: () => renderEditor(null, g.store === 'Steam'
+        ? { target: { type: 'steam', appId: g.id, appName: g.name, installDir: g.installDir }, name: g.name }
+        : g.exe ? { target: { type: 'exe', exeName: g.exe, exePath: null }, name: g.name } : { name: g.name }),
+    }, g.name, h('small', `${g.store} · ${g.installDir}${g.exe ? '' : ' · pick the .exe in the editor'}`)))) : h('p.muted', 'No installed games found in Steam, Epic, GOG, Battle.net or the Xbox app.')));
 }

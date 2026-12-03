@@ -1,11 +1,9 @@
 // Small DOM helpers and the shared pieces every page uses. All text goes through
 // textContent, never innerHTML.
 
-import { icon } from './icons.js';
 import { navigate } from './state.js';
 
-export { icon };
-export const api = window.hitchhound;
+export const api = window.framewell;
 
 /** h('div.card', { onclick }, 'text', child, ...) */
 export function h(tag, props, ...children) {
@@ -45,16 +43,15 @@ export function pageHead(eyebrow, title, lead, ...actions) {
 }
 
 export function card(title, ...body) {
-  const head = !title ? null : Array.isArray(title) ? h('h2', icon(title[0], 15), title[1]) : h('h2', title);
-  return h('div.card', head, ...body);
+  return h('div.card', title ? h('h2', title) : null, ...body);
 }
 
 export function kv(pairs) {
   return h('dl.kv', pairs.filter(Boolean).flatMap(([k, v]) => [h('dt', k), h('dd', v == null || v === '' ? na() : v)]));
 }
 
-export function empty(iconName, title, text, ...actions) {
-  return h('div.empty', icon(iconName, 34), h('div.empty-title', title), h('p', text), actions.length ? h('div.row', { style: 'justify-content:center' }, actions) : null);
+export function empty(title, text, ...actions) {
+  return h('div.empty', h('div.empty-title', title), h('p', text), actions.length ? h('div.row', { style: 'justify-content:center' }, actions) : null);
 }
 
 export function segmented(options, value, onchange) {
@@ -64,8 +61,8 @@ export function segmented(options, value, onchange) {
   }, label)));
 }
 
-export function button(label, onclick, { kind = '', icon: iconName, title, disabled } = {}) {
-  return h(`button.btn${kind ? `.${kind.split(' ').join('.')}` : ''}`, { onclick, title, disabled }, iconName ? icon(iconName, 16) : null, label);
+export function button(label, onclick, { kind = '', title, disabled } = {}) {
+  return h(`button.btn${kind ? `.${kind.split(' ').join('.')}` : ''}`, { onclick, title, disabled }, label);
 }
 
 /** A suggested next step for an error message, if we can tell which page fixes it. */
@@ -77,7 +74,7 @@ function nextStep(message) {
 
 export function toast(title, body, { bad = false, ms = 4500, action } = {}) {
   const act = action || (bad && body ? nextStep(body) : null);
-  const el = h('div.toast', { class: bad ? 'bad' : '' }, icon(bad ? 'warn' : 'check', 18),
+  const el = h('div.toast', { class: bad ? 'bad' : '' },
     h('div.grow', h('strong', title), body ? h('span.muted.small', body) : null,
       act ? h('div', button(act.label, () => { act.run(); el.remove(); }, { kind: 'small' })) : null));
   document.getElementById('toasts').append(el);
