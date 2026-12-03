@@ -5,6 +5,7 @@
 
 const path = require('node:path');
 const { run, findExecutable } = require('../system/exec');
+const { clipWatermark } = require('../edition');
 
 function bundledFfmpeg() {
   try {
@@ -87,6 +88,7 @@ function parseDshowAudio(text) {
  */
 function buildCaptureArgs(opts) {
   const { source, fps, encoder, quality, audioDevice, output } = opts;
+  const watermark = 'watermark' in opts ? opts.watermark : clipWatermark();
   const args = ['-hide_banner', '-loglevel', 'error', '-stats', '-y'];
 
   if (source.kind === 'window') {
@@ -97,9 +99,22 @@ function buildCaptureArgs(opts) {
     args.push('-f', 'gdigrab', '-framerate', String(fps), '-draw_mouse', '1', '-i', 'desktop');
   }
   if (audioDevice) args.push('-f', 'dshow', '-i', `audio=${audioDevice}`);
+  const logoIndex = audioDevice ? 2 : 1;
+  if (watermark) args.push('-loop', '1', '-i', watermark);
 
   // Even dimensions are required by yuv420p encoders; window sizes are often odd.
-  args.push('-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-pix_fmt', 'yuv420p');
+  const scaleEven = 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+  if (watermark) {
+    // Logo sits bottom-right, 96 px wide, 24 px from the edges. overlay repeats its single frame.
+    args.push('-filter_complex',
+      `[0:v]${scaleEven},format=yuv420p[base];` +
+      `[${logoIndex}:v]format=rgba,scale=60:-1[logo];` +
+      '[base][logo]overlay=W-w-24:H-h-24:eof_action=repeat[out]',
+      '-map', '[out]');
+    if (audioDevice) args.push('-map', '1:a');
+  } else {
+    args.push('-vf', scaleEven, '-pix_fmt', 'yuv420p');
+  }
   args.push(...encoderArgs(encoder, quality));
   const gop = output.kind === 'segments' ? output.segmentSeconds * fps : fps * 2;
   args.push('-g', String(gop));
