@@ -7,6 +7,7 @@ const { ipcMain, dialog, shell, screen } = require('electron');
 const fs = require('node:fs');
 const { validateProfile } = require('./profiles');
 const { updateSettings, resetSettings } = require('./settings');
+const { features } = require('./edition');
 const { TEMPLATES, draftFromTemplate, describeChanges } = require('./templates');
 const { buildExport, parseImport } = require('./transfer');
 const { protectedNameReason, normalizeName } = require('./protection');
@@ -36,6 +37,7 @@ function registerIpc(ctx) {
     presentMon: locatePresentMon({ configuredPath: store.settings.tools.presentMonPath, vendorDir: vendor }),
     clipEnv: await recorder.environment(),
     displays: screen.getAllDisplays().length,
+    features: { maxFps: features.maxFps, qualities: features.qualities },
   }));
 
   handle('app:quit', () => { setImmediate(() => app.quit()); });

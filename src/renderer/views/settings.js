@@ -51,7 +51,7 @@ function toggle(label, checked, onchange, hint) {
 
 function select(value, options, onchange) {
   const el = h('select', { onchange: () => onchange(el.value) },
-    options.map(([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label)));
+    options.map(([v, label, locked]) => h('option', { value: v, selected: String(v) === String(value), disabled: !!locked }, label)));
   return el;
 }
 
@@ -110,6 +110,7 @@ function clipsSection() {
   const s = S();
   const c = s.capture;
   const env = shared.info?.clipEnv || { encoders: [] };
+  const { maxFps = 60, qualities = ['small', 'balanced', 'high'] } = shared.info?.features || {};
   const displays = shared.info?.displays || 1;
   const audioSel = h('select', { onchange: () => update({ capture: { audioDevice: audioSel.value || null } }) },
     h('option', { value: '' }, 'No audio'),
@@ -141,8 +142,8 @@ function clipsSection() {
       h('div.grid',
         h('label.field', h('span', 'Record'), select(c.source, [['desktop', 'Display'], ['window', 'Game window']], (v) => update({ capture: { source: v } }))),
         h('label.field', h('span', 'Display'), select(c.monitor, Array.from({ length: Math.max(displays, c.monitor + 1) }, (_, i) => [i, `Display ${i + 1}${i === 0 ? ' (main)' : ''}`]), (v) => update({ capture: { monitor: Number(v) } }))),
-        h('label.field', h('span', 'Frame rate'), select(c.fps, [[30, '30 fps'], [60, '60 fps']], (v) => update({ capture: { fps: Number(v) } }))),
-        h('label.field', h('span', 'Quality'), select(c.quality, [['small', 'Smaller files'], ['balanced', 'Balanced'], ['high', 'High']], (v) => update({ capture: { quality: v } }))),
+        h('label.field', h('span', 'Frame rate'), select(c.fps, [[30, '30 fps'], [60, '60 fps (Plus)', maxFps < 60]], (v) => update({ capture: { fps: Number(v) } }))),
+        h('label.field', h('span', 'Quality'), select(c.quality, [['small', 'Smaller files'], ['balanced', 'Balanced'], ['high', 'High (Plus)', !qualities.includes('high')]], (v) => update({ capture: { quality: v } }))),
         h('label.field', h('span', 'Encoder'), select(c.encoder, [['auto', `Automatic${env.encoders[0] ? ` (${env.encoders[0]})` : ''}`], ...env.encoders.map((e) => [e, e])], (v) => update({ capture: { encoder: v } }))),
         h('label.field', h('span', 'Audio input'), audioSel),
         h('label.field', h('span', 'Instant replay length'), select(s.replay.seconds, [[30, '30 seconds'], [60, '60 seconds'], [120, '2 minutes']], (v) => update({ replay: { seconds: Number(v) } })))),

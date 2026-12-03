@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { FfmpegProcess } = require('./capture');
 const { buildCaptureArgs, workingEncoders, hasFilter, locateFfmpeg } = require('./ffmpeg');
+const { effectiveCapture } = require('../edition');
 const { uniqueName } = require('../names');
 const { run } = require('../system/exec');
 
@@ -102,7 +103,7 @@ class ClipRecorder {
     const { env, encoder, source, sourceLabel } = await this.captureOptions(gamePids);
     const file = path.join(folder, uniqueName(gameName || 'desktop', '.mp4', (n) => fs.existsSync(path.join(folder, n)), new Date(), settings.clipNaming));
     const args = buildCaptureArgs({
-      source, encoder, fps: settings.capture.fps, quality: settings.capture.quality,
+      source, encoder, ...effectiveCapture(settings.capture),
       audioDevice: settings.capture.audioDevice, output: { kind: 'file', path: file },
     });
     const proc = new FfmpegProcess(env.ffmpeg, args);
@@ -156,7 +157,7 @@ class ClipRecorder {
     const seconds = settings.replay.seconds;
     const listSize = Math.ceil(seconds / SEGMENT_SECONDS) + 2;
     const args = buildCaptureArgs({
-      source, encoder, fps: settings.capture.fps, quality: settings.capture.quality,
+      source, encoder, ...effectiveCapture(settings.capture),
       audioDevice: settings.capture.audioDevice,
       output: { kind: 'segments', dir: this.bufferDir, segmentSeconds: SEGMENT_SECONDS, wrap: listSize + 6, listSize },
     });
